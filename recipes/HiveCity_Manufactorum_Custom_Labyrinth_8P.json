@@ -1,0 +1,31 @@
+{
+  // Labyrinth of Steel as 4v4: two extra bases in the unused pockets (top right for the top team, bottom left for
+  // the bottom team). Both pockets already have three unowned fortification plots and a requisition point.
+  "id": "HiveCity_Manufactorum_Custom_Labyrinth_8P",
+  "source": "HiveCity_Manufactorum_HiveCity_01_Skirmish_6P_01",
+  "baseTemplate": "HC_MF_6P_01_BP_Template_01",
+  "title": "Labyrinth of Steel (8 players)",
+  "description": "Custom map: Labyrinth of Steel with two extra bases, for 4v4.",
+  "expect": {"configs": "cc563469033ccf36", "baseTemplate": "51b2cb67cbcd4a00"},
+
+  "addSlots": [
+    {"slot": 7, "like": 3, "team": 1, "hq": [262, 160], "muster": [222, 160], "cameraRotation": 45,
+     "color": [1.0, 0.5, 0.0], "turretPlots": [128, 132], "heavyTurretPlots": [127]},
+    {"slot": 8, "like": 4, "team": 2, "hq": [-76, -356], "muster": [-30, -346], "cameraRotation": 225,
+     "color": [0.55, 0.3, 0.1], "turretPlots": [131, 129], "heavyTurretPlots": [266]}
+  ],
+
+  // every player may pick any of 8 teams (free-for-all needs one team per player)
+  "teams": 8,
+
+  // Extra resource points so 8 players get the same share as 6 do on the original (11 -> 15 requisition,
+  // 6 -> 8 power). The map is point-symmetric about (92, -92); each pair is one point and its mirror image.
+  "resources": [
+    {"kind": "requisition", "at": [-110, 23]},
+    {"kind": "requisition", "at": [294, -207], "facing": 180},
+    {"kind": "requisition", "at": [84, -333]},
+    {"kind": "requisition", "at": [100, 149], "facing": 180},
+    {"kind": "power_edge", "at": [74, 83]},
+    {"kind": "power_edge", "at": [110, -267], "facing": 180}
+  ]
+}

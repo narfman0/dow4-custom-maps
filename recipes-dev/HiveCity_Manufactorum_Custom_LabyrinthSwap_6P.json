@@ -1,0 +1,10 @@
+{
+  // Test map: Labyrinth of Steel with the two sides' starting positions swapped.
+  "id": "HiveCity_Manufactorum_Custom_LabyrinthSwap_6P",
+  "source": "HiveCity_Manufactorum_HiveCity_01_Skirmish_6P_01",
+  "baseTemplate": "HC_MF_6P_01_BP_Template_01",
+  "title": "Labyrinth of Steel (Swapped)",
+  "description": "Custom map test: Labyrinth of Steel with the two sides' starting positions swapped.",
+  "expect": {"configs": "cc563469033ccf36", "baseTemplate": "51b2cb67cbcd4a00"},
+  "remapSlots": {"1": 4, "2": 5, "3": 6, "4": 1, "5": 2, "6": 3}
+}

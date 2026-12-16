@@ -1,0 +1,136 @@
+# DoW4 Custom Maps
+
+A BepInEx plugin for Warhammer 40,000: Dawn of War IV that adds custom skirmish maps, including maps with more
+than six players. It ships with one map: **Labyrinth of Steel (8 players)**, a 4v4 version of the game's 3v3 map.
+
+Maps are described by small *recipe* files: a list of changes to a map that ships with the game. The plugin builds
+the map on your machine from your own game files when the game starts. This repository and its releases contain no
+game data, and nothing in the game folder is modified.
+
+**Status: experimental.** Made and tested on one machine, on Linux (Proton), against game Patch 1
+(build 27288060). See [What is and is not tested](#what-is-and-is-not-tested) before relying on it.
+
+## What you get
+
+- **Labyrinth of Steel (8 players)** in the skirmish map list. Two extra bases sit in the two unused pockets of the
+  map (top right for the top team, bottom left for the bottom team). Each new player gets what the other six get:
+  headquarters, starting turrets, hero, starting units and a full base layout for the AI to build on.
+- Four more requisition points and two more power nodes (15 and 8 instead of 11 and 6), placed in mirrored pairs,
+  so eight players have the same share six have on the original.
+- A skirmish lobby that shows a row for every player. The game draws six rows whatever the map; the plugin adds
+  the rest, and the game fills them in like the others (faction, team, colour, AI difficulty). The list scrolls.
+- Up to eight teams to choose from on that map.
+
+![Labyrinth of Steel with eight bases](docs/labyrinth-8p.jpg)
+
+Rings are headquarters (7 top right, 8 bottom left), yellow R requisition points, blue P power nodes.
+
+## Install
+
+1. Install the **DoW4 BepInEx Pack** from Nexus Mods (the stock BepInEx build does not work with this game) and
+   start the game once so it finishes its first-run setup.
+2. Download the zip from this repository's Releases page and unpack it into the game folder, next to
+   `DawnOfWar4.exe`. It adds one folder: `BepInEx/plugins/DoW4CustomMaps/`.
+3. Start the game. The map is in the skirmish map list.
+
+On Linux/Proton the BepInEx pack needs the Steam launch option `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
+
+To remove the mod, delete `BepInEx/plugins/DoW4CustomMaps/`.
+
+## What is and is not tested
+
+Tested, in single-player skirmish against the AI:
+
+- The map loads from the skirmish menu; all eight players get a base and play; teams are 1, 2, 3, 7 against
+  4, 5, 6, 8 by default.
+- The lobby shows eight rows, and an AI difficulty set on a row is the one the match starts with.
+- The AI captures the added power nodes.
+
+Not tested:
+
+- **A match played to the end.** Test matches were stopped after a few minutes.
+- **Using the mouse on lobby rows 7 and 8** (dropdowns, removing the AI) and scrolling the list.
+- **Multiplayer.** The game is lockstep peer-to-peer, so every player would need the identical mod and recipes.
+  Nothing here has been tried online. Do not take a modded game into ranked or public matches: turn BepInEx off
+  first (`enabled = false` in `doorstop_config.ini`).
+- **Domination and Dropzone** on the 8-player map.
+- **Team setups other than the default 4v4** (the map offers eight teams, but only the default was played).
+- **Windows.** The game runs the same Windows build under Proton, so it should behave the same, but it has only
+  been run on Linux.
+- **Other game versions.** After a game update the plugin logs a warning if the source map changed, and skips a
+  map whose recipe no longer fits. Look in `BepInEx/LogOutput.log` for lines from `DoW4 Custom Maps`.
+
+## Writing a recipe
+
+A recipe is a JSON file in `BepInEx/plugins/DoW4CustomMaps/recipes/`. It names a game map and the changes to make:
+
+```jsonc
+{
+  "id": "HiveCity_Manufactorum_Custom_Labyrinth_8P",         // id of the new map
+  "source": "HiveCity_Manufactorum_HiveCity_01_Skirmish_6P_01", // the game map it is made from
+  "baseTemplate": "HC_MF_6P_01_BP_Template_01",               // that map's base layout
+  "title": "Labyrinth of Steel (8 players)",
+  "description": "...",
+  "addSlots": [
+    {"slot": 7, "like": 3, "team": 1, "hq": [262, 160], "muster": [222, 160], "cameraRotation": 45,
+     "color": [1.0, 0.5, 0.0], "turretPlots": [128, 132], "heavyTurretPlots": [127]}
+  ],
+  "teams": 8,
+  "resources": [
+    {"kind": "requisition", "at": [-110, 23]},
+    {"kind": "power_edge", "at": [110, -267], "facing": 180}
+  ]
+}
+```
+
+- `addSlots` adds a player as a copy of player `like`. `hq` is where the headquarters goes, `muster` where the
+  hero and starting units appear. `turretPlots` and `heavyTurretPlots` are ids of existing fortification plots that
+  nobody owns.
+- `remapSlots` (`{"1": 4, "4": 1}`) makes players trade starting positions.
+- `resources` adds capture points: `requisition`, `power_edge`, `power_open` or `power_corner`.
+- `expect` holds fingerprints of the game data the recipe was written for; the plugin warns when they differ.
+
+The full format is documented at the top of [`CustomMaps/MapBuilder.cs`](CustomMaps/MapBuilder.cs), and
+[`recipes/`](recipes) and [`recipes-dev/`](recipes-dev) hold working examples. Custom maps reuse the terrain of an
+existing map; new terrain is not possible this way. Positions and plot ids come from the game's map data, which you
+can dump from your own copy with the ScenarioDump plugin below.
+
+Setting `Diagnostics = true` in `BepInEx/config/narfman0.dow4.custommaps.cfg` writes every built map to
+`BepInEx/dumps/CustomMaps/built/` so you can see what a recipe produced.
+
+## Building from source
+
+You need a .NET SDK (8 or newer) and a copy of the game's `BepInEx/core` and `BepInEx/interop` folders in `ref/`
+(they appear once the game has been started with BepInEx installed).
+
+```sh
+tools/build.sh              # builds CustomMaps into build/CustomMaps/
+tools/package.sh            # builds and makes dist/DoW4CustomMaps-<version>.zip
+```
+
+The plugin cannot be built on GitHub's servers, because compiling needs assemblies generated from the game.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `CustomMaps/` | The plugin. `MapBuilder.cs` applies recipes and uses no game types, so it runs outside the game too. |
+| `recipes/` | Recipes that go into the release. |
+| `recipes-dev/` | Test recipes (a 6-player Labyrinth with the two sides swapped). |
+| `ScenarioDump/` | Developer plugin: writes every scenario, battlefield and skirmish battle plan to JSON. |
+| `FileTrace/` | Developer plugin: logs which config files the game reads; used to find the base layouts. |
+| `AutoPlay/` | Developer plugin: starts a scenario and plays it AI against AI unattended, with screenshots and a log of every spawn. Inert unless a request file is present. |
+| `tools/make_pack.py` | Reference implementation of the map builder, working on a local dump. |
+| `tools/buildcheck/` | Runs `MapBuilder.cs` outside the game and compares its output with `make_pack.py`'s. |
+| `tools/draw_map.py`, `tools/mapgeo.py` | Draw a map's walkable area and plots; measure clearance when choosing positions. |
+| `tools/autorun.sh` | Runs the game unattended on a Linux machine over ssh for testing. |
+
+The developer tools work on a dump of your own game data in `dumps/`, which is deliberately not in this repository.
+
+## License and credits
+
+MIT, see [LICENSE](LICENSE). Built on [BepInEx](https://github.com/BepInEx/BepInEx).
+
+This is an unofficial fan-made mod. It is not affiliated with or endorsed by KING Art Games, the game's publisher,
+Games Workshop or anyone else connected with Dawn of War IV. Warhammer 40,000: Dawn of War IV and all related
+names are the property of their owners.

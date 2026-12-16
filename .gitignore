@@ -1,0 +1,13 @@
+# Game data and anything made from it never goes in the repo.
+dumps/
+packs/
+diag/
+ref/
+
+# build output
+build/
+dist/
+bin/
+obj/
+__pycache__/
+*.zip

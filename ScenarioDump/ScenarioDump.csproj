@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Build: dotnet build -c Release -p:RefDir=/path/with/{core,interop}
+       RefDir holds copies of the game's BepInEx/core and BepInEx/interop folders. -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>DoW4ScenarioDump</AssemblyName>
+    <RootNamespace>DoW4ScenarioDump</RootNamespace>
+    <Version>0.1.0</Version>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <NoWarn>$(NoWarn);CS0436;MSB3277;MSB3243</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(RefDir)/core/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(RefDir)/core/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(RefDir)/core/0Harmony.dll" Private="false" />
+    <Reference Include="$(RefDir)/core/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(RefDir)/core/Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/Il2CppSystem.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/Il2CppSystem.Core.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/KingArt.BattleLib.Public.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/KingArt.Utils.Public.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/KingArt.GameCore.Public.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/KingArt.GameCore.Internal.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/UnityEngine.CoreModule.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="ValidateRefDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(RefDir)' == ''">
+    <Error Text="Set -p:RefDir=... to a folder holding the game's BepInEx core/ and interop/ folders." />
+  </Target>
+</Project>

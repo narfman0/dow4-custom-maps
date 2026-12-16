@@ -1,0 +1,1040 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using BepInEx;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using HarmonyLib;
+using KingArt.BattleLib.Control.Actions;
+using KingArt.DebugCommands.Services;
+using KingArt.GameCore;
+using Il2Task = Il2CppSystem.Threading.Tasks.Task<Il2CppSystem.Object>;
+
+namespace DoW4AutoPlay
+{
+    /// <summary>
+    /// Runs the game without a person at the keyboard, for testing maps.
+    ///
+    /// Does nothing unless BepInEx/autoplay/request.json exists when the game starts. The request is renamed to
+    /// request.taken.json straight away, so the next normal launch is not affected.
+    ///
+    /// request.json:
+    ///   { "scenario": "id",        scenario to start once the main menu is up (omit to stay in the menu)
+    ///     "mode": "direct",        "direct" starts the scenario with the game's Start_Scenario command;
+    ///                              "lobby" goes the way the skirmish menu does (builds the lobby, then starts),
+    ///                              and logs what every slot in the lobby is set to
+    ///     "difficulty": {"7": 0},  lobby mode: AI difficulty per slot (0 very easy .. 4 very hard)
+    ///     "start": true,           lobby mode: false = open the lobby screen, screenshot it (shots/lobby.png)
+    ///                              and quit without playing
+    ///     "seconds": 120,          how long to let the match run before quitting (0 = until told to quit)
+    ///     "maxSeconds": 1800,      hard limit for the whole run; the game is closed when it is reached
+    ///     "shotEvery": 20,         seconds between screenshots (0 = none)
+    ///     "views": [[x, y, "name", yaw]],  map positions to screenshot (shots/view_name.png); yaw in degrees is
+    ///                              optional (0 looks north, 180 south; the camera cannot reach the map edge it
+    ///                              is looking away from, so look south at southern spots)
+    ///     "viewBack": 26,          how far behind the spot the camera aims, so the spot lands mid-screen (the
+    ///                              floor lies below the camera's own reference height)
+    ///     "viewsAt": 20 }          seconds into the match at which the views are taken
+    ///
+    /// While running, text files dropped into BepInEx/autoplay/cmd/ are executed line by line and deleted:
+    ///   shot [name]                      save a screenshot
+    ///   cam x y                          point the camera at a map position
+    ///   yaw degrees                      turn the camera (do this before cam)
+    ///   exec CommandName [arg ...]       run one of the game's debug commands
+    ///   quit                             close the game
+    ///
+    /// Output in BepInEx/autoplay/: status.json (current phase), autoplay.log, spawns.tsv (every structure and
+    /// unit spawn with its slot and position), shots/*.png.
+    /// </summary>
+    [BepInPlugin("local.dow4.autoplay", "DoW4 Auto Play", "0.1.0")]
+    public sealed class Plugin : BasePlugin
+    {
+        internal static ManualLogSource L;
+
+        public override void Load()
+        {
+            L = Log;
+            var dir = Path.Combine(Paths.BepInExRootPath, "autoplay");
+            var request = Path.Combine(dir, "request.json");
+            if (!File.Exists(request))
+            {
+                return;
+            }
+
+            Run.Dir = dir;
+            string badRequest = null;
+            try
+            {
+                var text = File.ReadAllText(request);
+                var taken = Path.Combine(dir, "request.taken.json");
+                File.Delete(taken);
+                File.Move(request, taken);
+                using var doc = JsonDocument.Parse(text);
+                var r = doc.RootElement;
+                Run.Scenario = r.TryGetProperty("scenario", out var s) ? s.GetString() : null;
+                Run.Seconds = r.TryGetProperty("seconds", out var n) ? n.GetDouble() : 120;
+                Run.MaxSeconds = r.TryGetProperty("maxSeconds", out var m) ? m.GetDouble() : 1800;
+                Run.ShotEvery = r.TryGetProperty("shotEvery", out var e) ? e.GetDouble() : 20;
+                Run.Lobby = r.TryGetProperty("mode", out var mode) && mode.GetString() == "lobby";
+                Run.StartMatch = !r.TryGetProperty("start", out var st) || st.GetBoolean();
+                if (r.TryGetProperty("difficulty", out var diffs))
+                {
+                    foreach (var d in diffs.EnumerateObject())
+                    {
+                        Run.Difficulty[int.Parse(d.Name)] = d.Value.GetInt32();
+                    }
+                }
+
+                Run.ViewsAt = r.TryGetProperty("viewsAt", out var va) ? va.GetDouble() : 20;
+                Run.ViewBack = r.TryGetProperty("viewBack", out var vb) ? (float)vb.GetDouble() : 26f;
+                if (r.TryGetProperty("views", out var views))
+                {
+                    foreach (var v in views.EnumerateArray())
+                    {
+                        Run.Views.Add(new Run.View
+                        {
+                            X = (float)v[0].GetDouble(), Y = (float)v[1].GetDouble(),
+                            Name = v.GetArrayLength() > 2 ? v[2].GetString() : Run.Views.Count.ToString("00"),
+                            Yaw = v.GetArrayLength() > 3 ? (float)v[3].GetDouble() : 0f,
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // This launch was meant to run unattended, so do not leave the game sitting in the menu.
+                Log.LogError("Auto play request could not be read: " + ex.Message);
+                badRequest = ex.Message;
+                Run.Scenario = null;
+                Run.Seconds = 5;
+                Run.MaxSeconds = 300;
+                Run.ShotEvery = 0;
+            }
+
+            Directory.CreateDirectory(Path.Combine(dir, "cmd"));
+            var shots = Path.Combine(dir, "shots");
+            if (Directory.Exists(shots))
+            {
+                Directory.Delete(shots, true);
+            }
+
+            Directory.CreateDirectory(shots);
+            File.WriteAllText(Path.Combine(dir, "autoplay.log"), "");
+            File.WriteAllText(Path.Combine(dir, "spawns.tsv"), "seconds\tkind\tidentifier\tslot\tx\ty\tentity\n");
+
+            var h = new Harmony("local.dow4.autoplay");
+            var type = Type.GetType(
+                "KingArt.GameCore.Internal.ApplicationUpdater.ApplicationUpdateBehaviour, KingArt.GameCore.Internal", false);
+            var update = type == null ? null : AccessTools.Method(type, "Update");
+            if (update == null)
+            {
+                Log.LogError("Auto play: no update hook, cannot run.");
+                return;
+            }
+
+            h.Patch(update, postfix: new HarmonyMethod(typeof(Run), nameof(Run.Tick)));
+            TryPatch(h, typeof(SpawnStructureAction), nameof(Run.StructureSpawn));
+            TryPatch(h, typeof(SpawnUnitAction), nameof(Run.UnitSpawn));
+            try
+            {
+                h.Patch(AccessTools.Method(typeof(KingArt.BattleLib.Factions.BattleParticipantSystem), "DoesBattleSlotHaveValidOperator"),
+                    prefix: new HarmonyMethod(typeof(Run), nameof(Run.SeeParticipants)));
+            }
+            catch (Exception e)
+            {
+                Run.Note("could not hook BattleParticipantSystem: " + e.Message);
+            }
+
+            if (badRequest != null)
+            {
+                Run.Note("REQUEST UNREADABLE (" + badRequest + "); the game will close once the menu is up");
+            }
+
+            Run.Note("armed: scenario " + (Run.Scenario ?? "(none)") + ", " + Run.Seconds + " s, limit " + Run.MaxSeconds + " s");
+            Log.LogInfo("Auto play armed for this launch.");
+        }
+
+        static void TryPatch(Harmony h, Type type, string prefix)
+        {
+            try
+            {
+                h.Patch(AccessTools.Method(type, "Execute"), prefix: new HarmonyMethod(typeof(Run), prefix));
+            }
+            catch (Exception e)
+            {
+                Run.Note("could not hook " + type.Name + ".Execute: " + e.Message);
+            }
+        }
+    }
+
+    internal static class Run
+    {
+        internal static string Dir, Scenario;
+        internal static double Seconds, MaxSeconds, ShotEvery, ViewsAt;
+
+        internal sealed class View
+        {
+            internal float X, Y, Yaw;
+            internal string Name;
+        }
+
+        internal static readonly List<View> Views = new List<View>();
+        internal static float ViewBack = 26f;
+        static int _view = -1;
+        static double _viewTime;
+        static bool _viewShot, _viewAimed;
+
+        static KingArt.RTSCamera.Public.ICameraManager Camera => ServiceLocator.GetService<KingArt.RTSCamera.Public.ICameraManager>();
+
+        /// <summary>Aims so that the map position is mid-screen: the camera's focus point sits above the floor, so the
+        /// focus is pulled back along the viewing direction.</summary>
+        static void Aim(float x, float y)
+        {
+            var f = Camera.MainCamera.transform.forward;
+            var len = Math.Sqrt(f.x * f.x + f.z * f.z);
+            if (len < 0.01)
+            {
+                Look(x, y);
+                return;
+            }
+
+            Look(x - ViewBack * (float)(f.x / len), y - ViewBack * (float)(f.z / len));
+        }
+
+        static bool Look(float x, float y)
+        {
+            try
+            {
+                var camera = Camera;
+                // Map (battle) coordinates go in through LerpToPosition; FocusOnPosition takes Unity world
+                // coordinates, which are not the same thing.
+                camera.LerpToPosition(new Vectrics.Vector2D(x, y), 0f, null, true, false);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Note("camera move failed: " + e.Message);
+                return false;
+            }
+        }
+
+        /// <summary>Logs where the camera is and where the view's map position falls on screen for a range of ground
+        /// heights (the map position is 2D; the floor height there is not known to us).</summary>
+        static void DescribeView(View v)
+        {
+            try
+            {
+                var manager = ServiceLocator.GetService<KingArt.RTSCamera.Public.ICameraManager>();
+                var cam = manager.MainCamera;
+                var t = cam.transform;
+                var rig = manager.GetPosition();
+                var centre = cam.WorldToScreenPoint(rig);
+                Note(string.Format(CultureInfo.InvariantCulture,
+                    "view {0} map ({1:0},{2:0}): camera rig at world {3} (shown at pixel {4:0},{5:0}), camera at {6}, forward {7}, screen {8}x{9}",
+                    v.Name, v.X, v.Y, rig.ToString(), centre.x, UnityEngine.Screen.height - centre.y, t.position.ToString(),
+                    t.forward.ToString(), UnityEngine.Screen.width, UnityEngine.Screen.height));
+            }
+            catch (Exception e)
+            {
+                Note("view description failed: " + e.Message);
+            }
+        }
+
+        /// <summary>Walks the camera through the requested views, one every few seconds, with a screenshot of each.</summary>
+        static void StepViews(double now)
+        {
+            if (Views.Count == 0 || now - _phaseStart < ViewsAt || _view >= Views.Count)
+            {
+                return;
+            }
+
+            if (_view < 0 || (_viewShot && now - _viewTime > 4.0))
+            {
+                _view++;
+                if (_view >= Views.Count)
+                {
+                    Note("views done");
+                    return;
+                }
+
+                _viewTime = now;
+                _viewShot = false;
+                _viewAimed = false;
+                try
+                {
+                    Camera.LerpToRotation(Views[_view].Yaw, 0f, null, true);
+                }
+                catch (Exception e)
+                {
+                    Note("camera turn failed: " + e.Message);
+                }
+            }
+            else if (!_viewAimed && now - _viewTime > 1.0)
+            {
+                _viewAimed = true;
+                Aim(Views[_view].X, Views[_view].Y);
+            }
+            else if (!_viewShot && now - _viewTime > 3.0)
+            {
+                _viewShot = true;
+                Shot("view_" + Views[_view].Name);
+                DescribeView(Views[_view]);
+            }
+        }
+
+        enum Phase { WaitService, WaitMenu, Settle, LobbySetup, LobbyReady, Starting, Running, Quitting }
+
+        internal static bool Lobby, StartMatch = true;
+        static int _lobbyStep;
+        internal static readonly Dictionary<int, int> Difficulty = new Dictionary<int, int>();
+        static bool _sawSpawn;
+
+        static double _stepTime;
+
+        static string ScreenId()
+        {
+            try
+            {
+                return ServiceLocator.GetService<KingArt.Ui.Public.Services.IUiStateMachine>().CurrentStateId;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Does what pressing a key on the title screen does (the game signs in and opens the main menu).</summary>
+        static void PressStart()
+        {
+            try
+            {
+                var view = UnityEngine.Object.FindObjectOfType<Assets.Code.UI.com.kingart.dow.ui.Views.IISView>(true);
+                var vm = view == null ? null : view.ViewModel;
+                if (vm == null)
+                {
+                    Note("title screen not found; opening the main menu directly");
+                    Navigate("MainMenu", null);
+                    return;
+                }
+
+                if (vm.PhotosensitivityWarningActive)
+                {
+                    vm.PhotosensitivityInteract();
+                }
+
+                vm.Interact();
+                Note("title screen: start pressed");
+            }
+            catch (Exception e)
+            {
+                Note("title screen could not be passed: " + e.Message);
+            }
+        }
+
+        static void Navigate(string state, KingArt.UI.ViewModels.ScenarioSetupViewModelPayload payload)
+        {
+            try
+            {
+                var ui = ServiceLocator.GetService<KingArt.Ui.Public.Services.IUiStateMachine>();
+                Note("screen " + ui.CurrentStateId + " -> " + state);
+                Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<KingArt.Ui.Public.States.IStatePayload> args = null;
+                if (payload != null)
+                {
+                    args = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<KingArt.Ui.Public.States.IStatePayload>(1);
+                    args[0] = payload.Cast<KingArt.Ui.Public.States.IStatePayload>();
+                }
+
+                ui.NavigateToState(state, true, false, false, false, args);
+            }
+            catch (Exception e)
+            {
+                Note("could not open screen " + state + ": " + e.Message);
+            }
+        }
+
+        static Assets.Code.GameSetupService Setup => ServiceLocator.GetService<Assets.Code.GameSetupService>();
+
+        /// <summary>Writes the lobby as the game holds it: every slot, who sits in it, and the battle setup the
+        /// game would start with (faction, team, AI and difficulty per slot).</summary>
+        static void DumpLobby(string when)
+        {
+            try
+            {
+                var service = Setup;
+                var setup = service.CurrentSetup;
+                if (setup == null)
+                {
+                    Note("lobby " + when + ": no setup (state " + service.CurrentState + ")");
+                    return;
+                }
+
+                var slots = setup.SetupSlots;
+                Note("lobby " + when + ": state " + service.CurrentState + ", type " + setup.SetupType + ", MaxPlayers "
+                    + setup.MaxPlayers + ", VisibleSlots " + setup.VisibleSlots + ", setup slots " + (slots == null ? -1 : slots.Count));
+                if (slots != null)
+                {
+                    for (var i = 0; i < slots.Count; i++)
+                    {
+                        var slot = slots[i];
+                        var cfg = slot.DefaultConfig;
+                        var b = slot.BattleSetup;
+                        Note("  lobby slot " + (cfg == null ? "?" : ((int)cfg.BattleSlotId).ToString()) + ": "
+                            + (slot.IsOccupiedByLocalPlayer ? "local player" : slot.IsOccupiedByAI ? "AI" : slot.IsFree ? "free" : "other")
+                            + ", ready " + slot.IsReady + ", human-capable " + slot.CanBePlayedAsHuman
+                            + (b == null ? ", no battle setup" : ", faction " + b.ChosenFaction + ", team " + (int)b.ChosenTeam
+                                + ", AI " + b.AIType + " " + b.AIDifficulty));
+                    }
+                }
+
+                try
+                {
+                    var ok = service.IsReadyToStartGame(out var reason);
+                    Note("  ready to start: " + ok + (string.IsNullOrEmpty(reason) ? "" : " (" + reason + ")"));
+                }
+                catch (Exception e)
+                {
+                    Note("  ready-to-start check failed: " + e.Message);
+                }
+
+                try
+                {
+                    var battle = setup.GetBattleSetup(KingArt.BattleLib.Config.GameDifficulty.Normal);
+                    var bs = battle == null ? null : battle.Slots;
+                    Note("  battle setup the game would use: " + (bs == null ? "none" : bs.Count + " slots"));
+                    if (bs != null)
+                    {
+                        for (var i = 0; i < bs.Count; i++)
+                        {
+                            var b = bs[i];
+                            Note("    slot " + (int)b.BattleSlotId + ": faction " + b.ChosenFaction + ", team " + (int)b.ChosenTeam
+                                + ", AI " + b.AIType + " " + b.AIDifficulty);
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    Note("  battle setup could not be built: " + e.Message);
+                }
+
+                try
+                {
+                    var view = UnityEngine.Object.FindObjectOfType<KingArt.UI.ViewModels.PartyLobbyView>(true);
+                    var rows = view == null || view.ViewModel == null ? null : view.ViewModel.PlayerSlots;
+                    var line = "  lobby screen rows: " + (rows == null ? "screen not found" : rows.Count.ToString());
+                    if (rows != null)
+                    {
+                        line += " (battle slots";
+                        for (var i = 0; i < rows.Count; i++)
+                        {
+                            line += " " + (int)rows[i].AssignedBattleSlotId;
+                        }
+
+                        line += ")";
+                    }
+
+                    Note(line);
+                }
+                catch (Exception e)
+                {
+                    Note("  lobby screen rows unreadable: " + e.Message);
+                }
+            }
+            catch (Exception e)
+            {
+                Note("lobby " + when + ": dump failed: " + e);
+            }
+        }
+
+        static Phase _phase = Phase.WaitService;
+        static readonly Stopwatch Clock = new Stopwatch();
+        static double _phaseStart, _nextShot, _nextPoll, _nextStatus;
+        static int _shot;
+        static IDebugCommandsService _service;
+        static Il2Task _task;
+        static string _taskName;
+        static readonly List<KeyValuePair<string, Il2Task>> Background = new List<KeyValuePair<string, Il2Task>>();
+
+        static double Now => Clock.Elapsed.TotalSeconds;
+
+        internal static void Note(string line)
+        {
+            try
+            {
+                File.AppendAllText(Path.Combine(Dir, "autoplay.log"),
+                    DateTime.Now.ToString("HH:mm:ss.fff") + " " + line + "\n");
+            }
+            catch
+            {
+                // never break the game over a log line
+            }
+        }
+
+        static void Status(string extra = null)
+        {
+            try
+            {
+                File.WriteAllText(Path.Combine(Dir, "status.json"), JsonSerializer.Serialize(new Dictionary<string, object>
+                {
+                    ["phase"] = _phase.ToString(),
+                    ["seconds"] = Math.Round(Now, 1),
+                    ["phaseSeconds"] = Math.Round(Now - _phaseStart, 1),
+                    ["shots"] = _shot,
+                    ["note"] = extra ?? "",
+                    ["time"] = DateTime.Now.ToString("HH:mm:ss"),
+                }));
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        static void Go(Phase next, string why)
+        {
+            _phase = next;
+            _phaseStart = Now;
+            Note("phase " + next + ": " + why);
+            Status(why);
+        }
+
+        static void Spawn(string kind, string identifier, int slot, float x, float y, int entity)
+        {
+            _sawSpawn = true;
+            try
+            {
+                File.AppendAllText(Path.Combine(Dir, "spawns.tsv"), string.Format(CultureInfo.InvariantCulture,
+                    "{0:0.0}\t{1}\t{2}\t{3}\t{4:0.0}\t{5:0.0}\t{6}\n", Now, kind, identifier, slot, x, y, entity));
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        static KingArt.BattleLib.Factions.BattleParticipantSystem _participants;
+        static bool _teamsLogged;
+
+        public static void SeeParticipants(KingArt.BattleLib.Factions.BattleParticipantSystem __instance)
+        {
+            _participants = __instance;
+        }
+
+        /// <summary>Writes who is on which team and who counts as whose ally, as the running battle sees it.</summary>
+        static void LogTeams()
+        {
+            try
+            {
+                var p = _participants;
+                if (p == null)
+                {
+                    Note("teams: no participant system seen");
+                    return;
+                }
+
+                Note("teams: local team " + (int)p.LocalTeamId);
+                var teams = p.Teams;
+                var list = new Il2CppSystem.Collections.Generic.List<KingArt.BattleLib.Factions.BattleSlotId>();
+                for (var i = 0; i < teams.Count; i++)
+                {
+                    var team = teams[i];
+                    p.GetTeamBattleSlots(team, list, true);
+                    var members = "";
+                    for (var k = 0; k < list.Count; k++)
+                    {
+                        members += (k > 0 ? ", " : "") + (int)list[k];
+                    }
+
+                    Note("teams: team " + (int)team + " = slots " + members);
+                }
+
+                var one = (KingArt.BattleLib.Factions.BattleSlotId)1;
+                var line = "teams: seen from slot 1:";
+                for (var slot = 2; slot <= 10; slot++)
+                {
+                    var other = (KingArt.BattleLib.Factions.BattleSlotId)slot;
+                    if (!p.DoesBattleSlotHaveValidOperator(other))
+                    {
+                        continue;
+                    }
+
+                    line += " slot " + slot + (p.IsAlly(one, other) ? " ally" : p.IsEnemy(one, other) ? " enemy" : " neither")
+                        + " (" + p.GetRelationship(one, other) + ");";
+                }
+
+                Note(line);
+            }
+            catch (Exception e)
+            {
+                Note("teams: could not be read: " + e.Message);
+            }
+        }
+
+        public static void StructureSpawn(SpawnStructureAction __instance)
+        {
+            try
+            {
+                var p = __instance._position;
+                Spawn("structure", __instance._identifier, (int)__instance._battleSlotId, p.X, p.Y, __instance._entityId);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        public static void UnitSpawn(SpawnUnitAction __instance)
+        {
+            try
+            {
+                var p = __instance.Position;
+                Spawn("unit", __instance.Identifier, (int)__instance.BattleSlotId, p.X, p.Y, __instance.EntityId);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        static Il2Task Exec(string name, params object[] args)
+        {
+            var values = new Il2CppSystem.Object[args.Length];
+            for (var i = 0; i < args.Length; i++)
+            {
+                switch (args[i])
+                {
+                    case string s: values[i] = s; break;
+                    case bool b: values[i] = b; break;
+                    case int n: values[i] = n; break;
+                    case float f: values[i] = f; break;
+                    default: values[i] = args[i]?.ToString(); break;
+                }
+            }
+
+            return _service.ExecuteCommand(name, values);
+        }
+
+        static string Describe(Il2Task task)
+        {
+            try
+            {
+                if (task == null)
+                {
+                    return "no task returned";
+                }
+
+                if (task.IsFaulted)
+                {
+                    return "FAILED: " + task.Exception?.ToString();
+                }
+
+                if (task.IsCanceled)
+                {
+                    return "cancelled";
+                }
+
+                var result = task.Result;
+                return "ok: " + (result == null ? "(no result)" : result.ToString());
+            }
+            catch (Exception e)
+            {
+                return "result unreadable: " + e.Message;
+            }
+        }
+
+        static void Shot(string name = null)
+        {
+            try
+            {
+                var file = Path.Combine(Dir, "shots", (name ?? (++_shot).ToString("000") + "_" + _phase + "_" + (int)Now + "s") + ".png");
+                UnityEngine.ScreenCapture.CaptureScreenshot(file);
+            }
+            catch (Exception e)
+            {
+                Note("screenshot failed: " + e.Message);
+            }
+        }
+
+        static object Parse(string token)
+        {
+            if (int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+            {
+                return n;
+            }
+
+            if (float.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var f))
+            {
+                return f;
+            }
+
+            if (bool.TryParse(token, out var b))
+            {
+                return b;
+            }
+
+            return token;
+        }
+
+        static void PollCommands()
+        {
+            foreach (var file in Directory.GetFiles(Path.Combine(Dir, "cmd"), "*.txt"))
+            {
+                string[] lines;
+                try
+                {
+                    lines = File.ReadAllLines(file);
+                    File.Delete(file);
+                }
+                catch
+                {
+                    continue; // still being written
+                }
+
+                foreach (var raw in lines)
+                {
+                    var line = raw.Trim();
+                    if (line.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    try
+                    {
+                        if (parts[0] == "shot")
+                        {
+                            Shot(parts.Length > 1 ? parts[1] : null);
+                            Note("cmd shot");
+                        }
+                        else if (parts[0] == "cam" && parts.Length > 2)
+                        {
+                            Aim(float.Parse(parts[1], CultureInfo.InvariantCulture), float.Parse(parts[2], CultureInfo.InvariantCulture));
+                            Note("cmd cam done");
+                        }
+                        else if (parts[0] == "yaw" && parts.Length > 1)
+                        {
+                            Camera.LerpToRotation(float.Parse(parts[1], CultureInfo.InvariantCulture), 0f, null, true);
+                            Note("cmd yaw done");
+                        }
+                        else if (parts[0] == "quit")
+                        {
+                            Go(Phase.Quitting, "asked to quit");
+                        }
+                        else if (parts[0] == "exec" && parts.Length > 1 && _service != null)
+                        {
+                            var args = new object[parts.Length - 2];
+                            for (var i = 2; i < parts.Length; i++)
+                            {
+                                args[i - 2] = Parse(parts[i]);
+                            }
+
+                            Background.Add(new KeyValuePair<string, Il2Task>(line, Exec(parts[1], args)));
+                            Note("cmd started: " + line);
+                        }
+                        else
+                        {
+                            Note("cmd not understood: " + line);
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        Note("cmd '" + line + "' failed: " + e.Message);
+                    }
+                }
+            }
+
+            for (var i = Background.Count - 1; i >= 0; i--)
+            {
+                var t = Background[i].Value;
+                if (t == null || t.IsCompleted)
+                {
+                    Note("cmd finished: " + Background[i].Key + " -> " + Describe(t));
+                    Background.RemoveAt(i);
+                }
+            }
+        }
+
+        static bool _quitSent, _failed;
+
+        public static void Tick()
+        {
+            if (_failed)
+            {
+                return;
+            }
+
+            try
+            {
+                Step();
+            }
+            catch (Exception e)
+            {
+                _failed = true;
+                Note("auto play stopped on an error: " + e);
+                try
+                {
+                    UnityEngine.Application.Quit();
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+        }
+
+        static void Step()
+        {
+            if (!Clock.IsRunning)
+            {
+                Clock.Start();
+                Status("game starting");
+            }
+
+            var now = Now;
+            if (now > _nextStatus)
+            {
+                _nextStatus = now + 5;
+                Status();
+            }
+
+            if (now > _nextPoll)
+            {
+                _nextPoll = now + 1;
+                PollCommands();
+            }
+
+            if (ShotEvery > 0 && now > _nextShot && _phase >= Phase.Settle && _phase < Phase.Quitting)
+            {
+                _nextShot = now + ShotEvery;
+                Shot();
+            }
+
+            if (now > MaxSeconds && _phase != Phase.Quitting)
+            {
+                Go(Phase.Quitting, "time limit reached");
+            }
+
+            switch (_phase)
+            {
+                case Phase.WaitService:
+                    if (now - _phaseStart < 5)
+                    {
+                        return;
+                    }
+
+                    _phaseStart = now;
+                    try
+                    {
+                        _service = ServiceLocator.GetService<IDebugCommandsService>();
+                    }
+                    catch
+                    {
+                        _service = null;
+                    }
+
+                    if (_service != null)
+                    {
+                        _task = Exec("WaitForMainMenu");
+                        Go(Phase.WaitMenu, "debug command service found");
+                    }
+
+                    break;
+
+                case Phase.WaitMenu:
+                    if (_task == null || _task.IsCompleted || now - _phaseStart > 180)
+                    {
+                        Go(Phase.Settle, "main menu: " + (now - _phaseStart > 180 ? "gave up waiting" : Describe(_task)));
+                        _nextShot = now + 6;
+                    }
+
+                    break;
+
+                case Phase.Settle:
+                    if (now - _phaseStart < 10)
+                    {
+                        return;
+                    }
+
+                    if (string.IsNullOrEmpty(Scenario))
+                    {
+                        Go(Phase.Running, "no scenario asked for; staying in the menu");
+                    }
+                    else if (Lobby)
+                    {
+                        _lobbyStep = 0;
+                        Go(Phase.LobbySetup, "opening the skirmish lobby for " + Scenario + " through the menus");
+                    }
+                    else
+                    {
+                        _taskName = "Start_Scenario " + Scenario;
+                        _task = Exec("Start_Scenario", Scenario);
+                        Go(Phase.Starting, _taskName);
+                    }
+
+                    break;
+
+                case Phase.LobbySetup:
+                    // Same screens a player goes through: title screen, main menu, map list, then the lobby for the
+                    // chosen map. Each step waits for the previous screen to be up.
+                    var screen = ScreenId();
+                    var waited = now - _stepTime;
+                    if (_lobbyStep == 0)
+                    {
+                        _lobbyStep = 1;
+                        _stepTime = now;
+                        if (screen == "IIS")
+                        {
+                            PressStart();
+                        }
+                    }
+                    else if (_lobbyStep == 1 && ((screen == "MainMenu" && waited > 4) || waited > 45))
+                    {
+                        _lobbyStep = 2;
+                        _stepTime = now;
+                        Navigate("ScenarioSelection", null);
+                    }
+                    else if (_lobbyStep == 2 && ((screen == "ScenarioSelection" && waited > 5) || waited > 30))
+                    {
+                        _lobbyStep = 3;
+                        _stepTime = now;
+                        var scenario = KingArt.BattleLib.Util.BattleSerializationUtil.LoadScenarioConfig(Scenario, true, true);
+                        var field = KingArt.BattleLib.Util.BattleSerializationUtil.LoadBattlefieldConfig(Scenario, true, true);
+                        if (scenario == null || field == null)
+                        {
+                            Go(Phase.Quitting, "scenario " + Scenario + " not found");
+                            break;
+                        }
+
+                        Navigate("ScenarioSetup", new KingArt.UI.ViewModels.ScenarioSetupViewModelPayload(scenario, field));
+                    }
+                    else if (_lobbyStep == 3 && ((screen == "ScenarioSetup" && waited > 8) || waited > 30))
+                    {
+                        _lobbyStep = 4;
+                        Shot("lobby");
+                        DumpLobby("on screen");
+                        if (Difficulty.Count > 0)
+                        {
+                            var slots = Setup.CurrentSetup == null ? null : Setup.CurrentSetup.SetupSlots;
+                            for (var i = 0; slots != null && i < slots.Count; i++)
+                            {
+                                var id = (int)slots[i].DefaultConfig.BattleSlotId;
+                                if (Difficulty.TryGetValue(id, out var level))
+                                {
+                                    try
+                                    {
+                                        slots[i].ChangeAIDifficulty((KingArt.BattleLib.Config.OperatorConfigs.AIDifficulty)level);
+                                        Note("slot " + id + ": difficulty set to " + (KingArt.BattleLib.Config.OperatorConfigs.AIDifficulty)level);
+                                    }
+                                    catch (Exception e)
+                                    {
+                                        Note("slot " + id + ": difficulty change failed: " + e.Message);
+                                    }
+                                }
+                            }
+                        }
+
+                        Go(Phase.LobbyReady, "lobby open");
+                    }
+
+                    break;
+
+                case Phase.LobbyReady:
+                    if (now - _phaseStart < 4)
+                    {
+                        return;
+                    }
+
+                    if (Difficulty.Count > 0)
+                    {
+                        Shot("lobby_after_changes");
+                        DumpLobby("after changes");
+                    }
+
+                    if (!StartMatch)
+                    {
+                        Go(Phase.Quitting, "lobby checked; not starting a match");
+                        break;
+                    }
+
+                    if (Setup.CurrentSetup == null)
+                    {
+                        Go(Phase.Quitting, "no lobby was created, so there is nothing to start");
+                        break;
+                    }
+
+                    _sawSpawn = false;
+                    _task = null;
+                    _taskName = "lobby start of " + Scenario;
+                    Setup.RequestGameStart(KingArt.BattleLib.Config.GameDifficulty.Normal);
+                    Go(Phase.Starting, "asked the lobby to start the match");
+                    break;
+
+                case Phase.Starting:
+                    if (Lobby)
+                    {
+                        if (_sawSpawn)
+                        {
+                            Go(Phase.Running, _taskName + " -> battle running");
+                            _nextShot = now + 3;
+                        }
+                        else if (now - _phaseStart > 300)
+                        {
+                            DumpLobby("at give-up");
+                            Go(Phase.Quitting, "the match did not start within 5 minutes");
+                        }
+                    }
+                    else if (_task == null || _task.IsCompleted)
+                    {
+                        var result = Describe(_task);
+                        Go(Phase.Running, _taskName + " -> " + result);
+                        _nextShot = now + 3;
+                    }
+                    else if (now - _phaseStart > 600)
+                    {
+                        Go(Phase.Quitting, "scenario did not finish loading in 10 minutes");
+                    }
+
+                    break;
+
+                case Phase.Running:
+                    if (!_teamsLogged && now - _phaseStart > 15)
+                    {
+                        _teamsLogged = true;
+                        LogTeams();
+                    }
+
+                    StepViews(now);
+                    if (Seconds > 0 && now - _phaseStart > Seconds)
+                    {
+                        Shot();
+                        Go(Phase.Quitting, "run time over");
+                    }
+
+                    break;
+
+                case Phase.Quitting:
+                    if (!_quitSent && now - _phaseStart > 2)
+                    {
+                        _quitSent = true;
+                        Note("closing the game");
+                        try
+                        {
+                            Exec("Shutdown");
+                        }
+                        catch (Exception e)
+                        {
+                            Note("Shutdown command failed: " + e.Message);
+                        }
+                    }
+                    else if (_quitSent && now - _phaseStart > 12)
+                    {
+                        UnityEngine.Application.Quit();
+                    }
+
+                    break;
+            }
+        }
+    }
+}
