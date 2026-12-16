@@ -152,6 +152,7 @@ The plugin cannot be built on GitHub's servers, because compiling needs assembli
 | `tools/propose.py` | Drafts a whole recipe for a map: base sites, plots to remove, muster points, turret plots and resource points. Four of the shipped recipes started as its output. |
 | `tools/draw_map.py`, `tools/mapgeo.py` | Draw a map's walkable area and plots; measure clearance when choosing positions. |
 | `tools/autorun.sh` | Runs the game unattended on a Linux machine over ssh for testing. |
+| `tools/runcheck.py` | Summarises such a run against the recipe: bases, teams, what the new players built, resource points. |
 
 The developer tools work on a dump of your own game data in `dumps/`, which is deliberately not in this repository.
 
