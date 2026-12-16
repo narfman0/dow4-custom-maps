@@ -5,8 +5,11 @@
 
     --write          save the draft to recipes/<id>.json
     --pairs 3,1      use these headquarters pairs from the printed list instead of the top ones
-    --free           for maps that are not symmetric enough: pick each team's site by itself (matched on distance
-                     to the enemy) instead of a site and its mirror image, with slightly looser site rules
+    --free           for maps that are not symmetric enough: pick each team's sites by themselves (matched on
+                     distance to the enemy) instead of a site and its mirror image, with slightly looser site rules
+    --depth 0.45     how near the enemy a new base may be, as a share of the distance between the closest enemy
+                     headquarters the map already has (default 0.6)
+    --out FILE       save the draft to FILE (for looking at a draft without adding it to recipes/)
     --spacing 60     smallest distance between resource points (default 75)
     --power 22       clearance a power node needs (default 26)
 
@@ -17,6 +20,7 @@ mirrored pairs of extra resource points. A draft is a starting point: build it (
 Rules of thumb, measured on the game's own bases: a headquarters has clearance of about 20, no building plot within
 45, no connector plot within 25; resource points sit 25+ from plots and 85+ from each other.
 """
+import itertools
 import json
 import math
 import sys
@@ -38,9 +42,10 @@ def dmin(x, y, pts):
 
 
 class Planner:
-    def __init__(self, sid, free=False):
+    def __init__(self, sid, free=False, depth=0.6):
         self.sid = sid
         self.free = free
+        self.depth = depth
         # under: building plots a headquarters may stand on; own: building plots it must have to itself
         self.lim = dict(under=2, own=1, ally=120, res=35) if free else dict(under=1, own=2, ally=140, res=40)
         self.sc, self.bf, self.slots, self.hqs, self.plots, self.res, self.template = load(sid)
@@ -117,19 +122,59 @@ class Planner:
         return dict(x=x, y=y, clear=g.clearance(x, y), near=near, team=self.team[near], ally=dist[near], enemy=enemy,
                     res=dmin(x, y, self.res_xy), obst=dmin(x, y, self.obstacles), nb=len(own_b),
                     remove=dict(buildings=under_b, connectors=under_c, fortifications=[p[1] for p in under_f]),
-                    forts=[f[1] for f in forts[:3]])
+                    forts=[f[1] for f in forts[:3]], fort_all=[f[1] for f in forts])
 
-    def free_pairs(self):
+    def free_sets(self, by_team, each):
+        """Several sites per team: the set whose worst-placed base is farthest from any enemy, old or new."""
+        quality = lambda s: min(s["clear"], 40) / 2 + min(s["res"], 80) / 8 + 3 * min(s["nb"], 4) - 3 * len(s["remove"]["buildings"])
+        apart = lambda a, b: math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+        groups = []
+        for sites in by_team.values():
+            top = []
+            for s in sorted(sites, key=lambda s: quality(s) + s["enemy"] / 4, reverse=True):
+                if all(apart(s, t) >= 50 for t in top):
+                    top.append(s)
+                if len(top) >= 12:
+                    break
+            groups.append([c for c in itertools.combinations(top, each)
+                           if all(apart(a, b) >= self.lim["ally"] for a, b in itertools.combinations(c, 2))])
+        found = []
+        for mine in groups[0]:
+            for theirs in groups[1]:
+                gap = min(apart(a, b) for a in mine for b in theirs)
+                enemy = [min(s["enemy"], min(apart(s, o) for o in other)) for own, other in ((mine, theirs), (theirs, mine)) for s in own]
+                if min(enemy) < self.depth * self.enemy_gap:
+                    continue
+                score = min(enemy) / 2.5 + sum(map(quality, mine + theirs)) / (2 * each) - (max(enemy) - min(enemy)) / 16
+                found.append((score, [dict(s, enemy=e) for s, e in zip(mine + theirs, enemy)]))
+        ranked = []
+        for score, sites in sorted(found, key=lambda t: -t[0]):
+            # no two bases may start with the same turret plot: the base with the fewest plots in reach picks first
+            taken, ok = set(), True
+            for s in sorted(sites, key=lambda s: len(s["fort_all"])):
+                s["forts"] = [f for f in s["fort_all"] if f not in taken][:3]
+                taken |= set(s["forts"])
+                s["muster"] = self.muster(s["x"], s["y"], s["near"])
+                ok &= len(s["forts"]) == 3 and s["muster"] is not None
+            if ok and all(max(apart(a, b) for a, b in zip(sites, r[1:])) >= 60 for r in ranked):
+                ranked.append((score, *sites))
+            if len(ranked) >= 6:
+                break
+        return ranked
+
+    def free_pairs(self, count=2):
         """One site per team, each chosen for itself: deep (far from the enemy) and matched on that distance."""
         g = self.g
         by_team = {}
         for x in range(int(g.x0) + 24, int(g.x1) - 23, 4):
             for y in range(int(g.y0) + 24, int(g.y1) - 23, 4):
                 s = self.site(x, y)
-                if s and s["enemy"] >= 0.6 * self.enemy_gap:
+                if s and s["enemy"] >= self.depth * self.enemy_gap:
                     by_team.setdefault(s["team"], []).append(s)
         if len(by_team) != 2:
             return []
+        if count > 2:
+            return self.free_sets(by_team, count // 2)
         quality = lambda s: min(s["clear"], 40) / 2 + min(s["res"], 80) / 8 + 3 * min(s["nb"], 4) - 3 * len(s["remove"]["buildings"])
         tops = []
         for sites in by_team.values():
@@ -144,7 +189,7 @@ class Planner:
         for a in tops[0]:
             for b in tops[1]:
                 apart = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
-                if min(a["enemy"], b["enemy"], apart) < 0.6 * self.enemy_gap:
+                if min(a["enemy"], b["enemy"], apart) < self.depth * self.enemy_gap:
                     continue
                 # what counts most is how far the nearer enemy is, for the worse-off of the two
                 score = min(a["enemy"], b["enemy"], apart) / 2.5 + (quality(a) + quality(b)) / 2 - abs(a["enemy"] - b["enemy"]) / 8
@@ -159,7 +204,7 @@ class Planner:
 
     def site_pairs(self, count):
         if self.free:
-            return self.free_pairs()
+            return self.free_pairs(count)
         g = self.g
         found = []
         for x in range(int(g.x0) + 24, int(g.x1) - 23, 4):
@@ -178,7 +223,7 @@ class Planner:
                 # the two new bases are enemies of each other too
                 apart = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
                 enemy = min(a["enemy"], b["enemy"], apart)
-                if enemy < 0.6 * self.enemy_gap:
+                if enemy < self.depth * self.enemy_gap:
                     continue
                 score = (enemy / 6 + min(a["clear"], b["clear"], 40) + min(a["res"], b["res"], 80) / 4
                          + min(a["obst"], b["obst"], 20) / 2 + 2 * min(a["nb"], b["nb"], 5) - off / 2
@@ -201,6 +246,8 @@ class Planner:
             if not all(1 <= i <= len(ranked) for i in wanted):
                 sys.exit(f"--pairs: there are {len(ranked)} options")
             return [ranked[i - 1] for i in wanted]
+        if self.free:
+            return ranked[:1]
         picked = []
         for score, a, b in ranked:
             used = [s for p in picked for s in p[1:]]
@@ -274,8 +321,8 @@ class Planner:
         return out
 
 
-def draft(sid, name, title, count, wanted=None, spacing=75, power_clear=26, free=False):
-    p = Planner(sid, free)
+def draft(sid, name, title, count, wanted=None, spacing=75, power_clear=26, free=False, depth=0.6):
+    p = Planner(sid, free, depth)
     n = len(p.hqs)
     print(f"{sid}: {n} players, symmetry {p.sym_name} (typical mismatch {p.sym_miss:.0f}), base layout {p.template}, "
           f"closest enemy headquarters {p.enemy_gap:.0f} apart")
@@ -286,17 +333,17 @@ def draft(sid, name, title, count, wanted=None, spacing=75, power_clear=26, free
     others = [o for o in owned if set(o) != STANDARD]
     heavy = max(others, key=lambda o: sum(set(o) == set(q) for q in others)) if others else None
     ranked = p.site_pairs(count)
-    for i, (score, a, b) in enumerate(ranked):
+    for i, (score, *sites) in enumerate(ranked):
         print(f"  option {i + 1}: score {score:.0f}  " + "  |  ".join(
-            f"({s['x']}, {s['y']}) by player {s['near']}, enemy {s['enemy']:.0f}, clearance {s['clear']:.0f}, plots {s['nb']}" for s in (a, b)))
+            f"({s['x']}, {s['y']}) by player {s['near']}, enemy {s['enemy']:.0f}, clearance {s['clear']:.0f}, plots {s['nb']}" for s in sites))
     pairs = p.choose(ranked, count, wanted)
-    if len(pairs) * 2 < count:
-        print(f"only {len(pairs) * 2} of {count} headquarters sites found")
+    if sum(len(q) - 1 for q in pairs) < count:
+        print(f"only {sum(len(q) - 1 for q in pairs)} of {count} headquarters sites found")
     used = [(s["Color"]["R"], s["Color"]["G"], s["Color"]["B"]) for s in p.slots.values()]
     slots, removed, new_hqs, slot_id = [], {"buildings": [], "connectors": [], "fortifications": []}, [], n
-    for score, a, b in pairs:
-        print(f"pair, score {score:.0f}")
-        for s in (a, b):
+    for score, *sites in pairs:
+        print(f"chosen, score {score:.0f}")
+        for s in sites:
             slot_id += 1
             apart = lambda c: min(math.dist(c, u) for u in used)
             color = next((c for c in PALETTE if apart(c) >= 0.45), max(PALETTE, key=apart))
@@ -309,7 +356,7 @@ def draft(sid, name, title, count, wanted=None, spacing=75, power_clear=26, free
                           "cameraRotation": like["CameraStartRotation"], "color": list(color),
                           "turretPlots": s["forts"][1:], "heavyTurretPlots": s["forts"][:1]})
             print(f"   player {slot_id} at ({s['x']}, {s['y']}): like player {s['near']} (team {s['team']}, {s['ally']:.0f} away), "
-                  f"nearest enemy {s['enemy']:.0f}, clearance {s['clear']:.0f}, nearest resource {s['res']:.0f}, "
+                  f"nearest enemy {s['enemy']:.0f} ({100 * s['enemy'] / p.enemy_gap:.0f}% of the map's own), clearance {s['clear']:.0f}, nearest resource {s['res']:.0f}, "
                   f"own building plots {s['nb']}, removes {dict((k, v) for k, v in s['remove'].items() if v)}")
     gone = {(k, i) for k, ids in removed.items() for i in ids}
     req = sum("requisition" in r[0] for r in p.res)
@@ -362,10 +409,11 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     result = draft(args[0], args[1], args[2], int(args[3]) if len(args) > 3 else 2,
                    [int(v) for v in options["pairs"].split(",")] if "pairs" in options else None,
-                   float(options.get("spacing", 75)), float(options.get("power", 26)), bool(options.get("free")))
+                   float(options.get("spacing", 75)), float(options.get("power", 26)), bool(options.get("free")),
+                   float(options.get("depth", 0.6)))
     text = dump(result)
-    if options.get("write"):
-        target = ROOT / "recipes" / f"{result['id']}.json"
+    if options.get("write") or options.get("out"):
+        target = Path(options["out"]) if options.get("out") else ROOT / "recipes" / f"{result['id']}.json"
         target.write_text(text)
         print("wrote", target)
     else:
