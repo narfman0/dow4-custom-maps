@@ -32,6 +32,8 @@ namespace DoW4CustomMaps
     ///   "remapSlots": {"1": 4, "4": 1},               optional: players trade starting positions
     ///   "addSlots": [{"slot": 7, "like": 3, "team": 1, "hq": [x, y], "muster": [x, y], "cameraRotation": 45,
     ///                 "color": [r, g, b], "turretPlots": [ids], "heavyTurretPlots": [ids]}],
+    ///   "standardTurrets": [ids], "heavyTurrets": [ids], optional: the structures turretPlots and heavyTurretPlots start
+    ///                                                 with (one per faction), for maps that differ from the usual
     ///   "removePlots": {"buildings": [49], "connectors": [494], "fortifications": []},
     ///                                                 optional: plots to take out of the base layout, for example
     ///                                                 the building plot a new headquarters stands on

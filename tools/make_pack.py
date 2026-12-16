@@ -82,7 +82,7 @@ def write_pack(new_id, scenario, battlefield, battleplan, meta, config_files=Non
         print(f"  {str(f.relative_to(out)):90} {f.stat().st_size:>9,} bytes")
 
 
-NUMBER_WORDS = {7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten"}
+NUMBER_WORDS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"]
 STANDARD_TURRETS = ["bdg_spm_turretsmall_base_s1", "bdg_ork_banner_s1", "bdg_nec_turretsmall_gaussexterminator_s1",
                     "bdg_adm_turretsmall_cognishvystubber_s1"]
 HEAVY_TURRETS = ["bdg_adm_turretsmall_cognishvystubber_s1", "bdg_ork_mekgun_megakannon_s1"]
@@ -116,7 +116,7 @@ def renumber(node, suids):
 
 
 def add_slot(scenario, battleplan, template, suids, new, like, team, hq, muster, camera_rotation, color,
-             turret_plots, heavy_plots):
+             turret_plots, heavy_plots, standard_turrets=None, heavy_turrets=None):
     """Add player slot `new` as a copy of slot `like`.
 
     hq:      where the HQ plot goes (the copied plot keeps its rotation and per-faction offsets).
@@ -166,7 +166,7 @@ def add_slot(scenario, battleplan, template, suids, new, like, team, hq, muster,
     for s in hq_plot["StartingStructures"]:
         s["BattleSlotId"] = new
     plots.append(hq_plot)
-    for ids, structures in ((turret_plots, STANDARD_TURRETS), (heavy_plots, HEAVY_TURRETS)):
+    for ids, structures in ((turret_plots, standard_turrets or STANDARD_TURRETS), (heavy_plots, heavy_turrets or HEAVY_TURRETS)):
         for plot_id in ids:
             plot = next(p for p in plots if p["Id"] == plot_id and p["Identifier"] == "plot_fortifications")
             if plot["StartingStructures"]:
@@ -273,7 +273,8 @@ def build(recipe):
             add_slot(scenario, battleplan, template, suids, new=n["slot"], like=n["like"], team=n["team"],
                      hq=tuple(map(float, n["hq"])), muster=tuple(map(float, n["muster"])),
                      camera_rotation=n.get("cameraRotation", 0), color=tuple(n["color"]),
-                     turret_plots=n.get("turretPlots", []), heavy_plots=n.get("heavyTurretPlots", []))
+                     turret_plots=n.get("turretPlots", []), heavy_plots=n.get("heavyTurretPlots", []),
+                     standard_turrets=recipe.get("standardTurrets"), heavy_turrets=recipe.get("heavyTurrets"))
         if recipe.get("teams"):
             # every player may pick any of the teams (free-for-all needs one team per player)
             teams = scenario["TeamConfigs"]

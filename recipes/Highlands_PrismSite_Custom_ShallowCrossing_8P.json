@@ -1,0 +1,23 @@
+{
+  // Shallow Crossing as 4v4. Each team gets a fourth base on its own map edge, between its top and middle bases.
+  // Drafted with tools/propose.py (--pairs 2 --spacing 60 --power 22), then checked on a drawing of the map.
+  "id": "Highlands_PrismSite_Custom_ShallowCrossing_8P",
+  "source": "Highlands_PrismSite_mp_6p_01",
+  "baseTemplate": "HL_PS_6P_01_BP_Template_01",
+  "title": "Shallow Crossing (8 players)",
+  "description": "Custom map: Shallow Crossing with two extra bases, for 4v4.",
+  "expect": {"configs": "745a264f0c30dcb6", "baseTemplate": "3a2cbc0dea6964d3"},
+  "addSlots": [
+    {"slot": 7, "like": 2, "team": 1, "hq": [0, 167], "muster": [32, 155], "cameraRotation": 45, "color": [0.55, 0.3, 0.1], "turretPlots": [106, 92], "heavyTurretPlots": [332]},
+    {"slot": 8, "like": 5, "team": 2, "hq": [402, 156], "muster": [378, 147], "cameraRotation": 315, "color": [0.9, 0.9, 0.9], "turretPlots": [101, 104], "heavyTurretPlots": [103]}
+  ],
+  "heavyTurrets": ["bdg_adm_turretsmall_cognishvystubber_s1", "bdg_ork_mekgun_megakannon_s1", "bdg_spm_turretsmall_base_s1", "bdg_nec_turretsmall_gaussexterminator_s1"],
+  "removePlots": {"buildings": [100, 102], "connectors": [158, 204]},
+  "teams": 8,
+  "resources": [
+    {"kind": "power_open", "at": [72, 375]},
+    {"kind": "power_open", "at": [317, 375], "facing": 180},
+    {"kind": "requisition", "at": [272, 191]},
+    {"kind": "requisition", "at": [119, 192], "facing": 180}
+  ]
+}

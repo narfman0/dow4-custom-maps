@@ -1,8 +1,8 @@
 # DoW4 Custom Maps
 
 A BepInEx plugin for Warhammer 40,000: Dawn of War IV that adds custom skirmish maps, including maps with more
-than six players. It ships with two 4v4 versions of the game's 3v3 maps: **Labyrinth of Steel (8 players)** and
-**Scarred Land (8 players)**.
+than six players. It ships with six maps, each a bigger version of one of the game's own: four for eight players
+and two for six.
 
 Maps are described by small *recipe* files: a list of changes to a map that ships with the game. The plugin builds
 the map on your machine from your own game files when the game starts. This repository and its releases contain no
@@ -13,22 +13,36 @@ game data, and nothing in the game folder is modified.
 
 ## What you get
 
-- **Labyrinth of Steel (8 players)** and **Scarred Land (8 players)** in the skirmish map list. Each has two extra
-  bases, one per team. Each new player gets what the other six get: headquarters, starting turrets, hero, starting
-  units and base plots for the AI to build on.
-  - Labyrinth of Steel: the new bases sit in the two unused pockets of the map (top right and bottom left).
-  - Scarred Land: each new base sits between two bases of its own team, well behind the front.
-- More resource points, placed in mirrored pairs, so eight players have about the share six have on the original:
-  Labyrinth of Steel goes from 11 requisition and 6 power to 15 and 8, Scarred Land from 14 and 9 to 18 and 11.
+Six more maps in the skirmish map list:
+
+| Map | Players | Default teams | Requisition / power (original) |
+|---|---|---|---|
+| Labyrinth of Steel (8 players) | 6 → 8 | 4v4 | 15 / 8 (11 / 6) |
+| Scarred Land (8 players) | 6 → 8 | 4v4 | 18 / 11 (14 / 9) |
+| Shallow Crossing (8 players) | 6 → 8 | 4v4 | 10 / 8 (8 / 6) |
+| Wrecked Sprawl (8 players) | 4 → 8 | four teams of two | 22 / 17 (12 / 9) |
+| Cold Haven (6 players) | 4 → 6 | 3v3 | 12 / 6 (8 / 4) |
+| Badzones (6 players) | 4 → 6 | 3v3 | 12 / 9 (8 / 7) |
+
+- Each new player gets what the original players get: headquarters, starting turrets, hero, starting units and
+  base plots for the AI to build on.
+- New bases are placed deep: beside or between bases of their own team, as far from the enemy as the map allows.
+  On Labyrinth of Steel they sit in the two unused pockets of the map. On Wrecked Sprawl, a free-for-all map, each
+  original player gets a neighbour on its team; change teams in the lobby for a free-for-all or 4v4.
+- More resource points, so every player has about the share players have on the original. They are placed in
+  pairs, one per side.
 - A skirmish lobby that shows a row for every player. The game draws six rows whatever the map; the plugin adds
   the rest, and the game fills them in like the others (faction, team, colour, AI difficulty). The list scrolls.
-- Up to eight teams to choose from on those maps.
+- As many teams to choose from as the map has players.
 
-![Labyrinth of Steel with eight bases](docs/labyrinth-8p.jpg)
+| | |
+|---|---|
+| ![Labyrinth of Steel with eight bases](docs/labyrinth-8p.jpg) | ![Scarred Land with eight bases](docs/scarred-land-8p.jpg) |
+| ![Shallow Crossing with eight bases](docs/shallow-crossing-8p.jpg) | ![Wrecked Sprawl with eight bases](docs/wrecked-sprawl-8p.jpg) |
+| ![Cold Haven with six bases](docs/cold-haven-6p.jpg) | ![Badzones with six bases](docs/badzones-6p.jpg) |
 
-![Scarred Land with eight bases](docs/scarred-land-8p.jpg)
-
-Rings are headquarters (players 7 and 8 are the new ones), yellow R requisition points, blue P power nodes.
+Rings are headquarters as they spawned in a test match (the highest-numbered players are the new ones), yellow R
+requisition points, blue P power nodes.
 
 ## Install
 
@@ -46,11 +60,12 @@ To remove the mod, delete `BepInEx/plugins/DoW4CustomMaps/`.
 
 Tested, in single-player skirmish against the AI:
 
-- Both maps load from the skirmish menu; all eight players get a base and play; teams are 1, 2, 3, 7 against
-  4, 5, 6, 8 by default.
-- The lobby shows eight rows, and an AI difficulty set on a row is the one the match starts with.
+- All six maps load from the skirmish menu, and every player gets a base and plays. Each map was run at least
+  once for about three minutes with the default teams.
+- The lobby shows a row per player, and an AI difficulty set on a row is the one the match starts with (checked on
+  Labyrinth of Steel).
 - Rows 7 and 8 work with the mouse (faction, team and AI difficulty). The list has to be scrolled to reach row 8.
-- The AI captures the added power nodes, and the new players' AI builds production buildings.
+- The AI captures added resource points, and the new players' AI builds production buildings, on every map.
 
 Not tested:
 
@@ -58,8 +73,10 @@ Not tested:
 - **Multiplayer.** The game is lockstep peer-to-peer, so every player would need the identical mod and recipes.
   Nothing here has been tried online. Do not take a modded game into ranked or public matches: turn BepInEx off
   first (`enabled = false` in `doorstop_config.ini`).
-- **Domination and Dropzone** on the 8-player maps.
-- **Team setups other than the default 4v4** (the map offers eight teams, but only the default was played).
+- **Domination and Dropzone** on these maps.
+- **Team setups other than the default** (the maps offer a team per player, but only the defaults were played).
+- **How the new bases look on the ground.** Positions were chosen from map data (open ground, distance from walls
+  and props) and checked by where things spawned, not by eye. Some new bases sit close to an existing power node.
 - **Windows.** The game runs the same Windows build under Proton, so it should behave the same, but it has only
   been run on Linux.
 - **Other game versions.** After a game update the plugin logs a warning if the source map changed, and skips a
@@ -91,6 +108,8 @@ A recipe is a JSON file in `BepInEx/plugins/DoW4CustomMaps/recipes/`. It names a
 - `addSlots` adds a player as a copy of player `like`. `hq` is where the headquarters goes, `muster` where the
   hero and starting units appear. `turretPlots` and `heavyTurretPlots` are ids of existing fortification plots that
   nobody owns.
+- `heavyTurrets` (a list of structure ids) says what the `heavyTurretPlots` start with, for maps that differ from
+  the usual pair.
 - `removePlots` (`{"buildings": [49], "connectors": [494]}`) takes plots out of the base layout. Open ground is
   usually covered in building plots, so a new headquarters tends to stand on one.
 - `remapSlots` (`{"1": 4, "4": 1}`) makes players trade starting positions.
@@ -130,6 +149,7 @@ The plugin cannot be built on GitHub's servers, because compiling needs assembli
 | `tools/make_pack.py` | Reference implementation of the map builder, working on a local dump. |
 | `tools/buildcheck/` | Runs `MapBuilder.cs` outside the game and compares its output with `make_pack.py`'s. |
 | `tools/survey.py` | Ranks the game's maps by room for extra bases and proposes mirrored pairs of base sites. |
+| `tools/propose.py` | Drafts a whole recipe for a map: base sites, plots to remove, muster points, turret plots and resource points. Four of the shipped recipes started as its output. |
 | `tools/draw_map.py`, `tools/mapgeo.py` | Draw a map's walkable area and plots; measure clearance when choosing positions. |
 | `tools/autorun.sh` | Runs the game unattended on a Linux machine over ssh for testing. |
 

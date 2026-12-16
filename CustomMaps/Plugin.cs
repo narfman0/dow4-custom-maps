@@ -32,7 +32,7 @@ namespace DoW4CustomMaps
     /// The configs are deserialized with the game's serializer and added to ConfigService's tables after the game has
     /// filled them, so the skirmish map list sees them. Nothing is written to the game's files.
     /// </summary>
-    [BepInPlugin("narfman0.dow4.custommaps", "DoW4 Custom Maps", "0.3.0")]
+    [BepInPlugin("narfman0.dow4.custommaps", "DoW4 Custom Maps", "0.4.0")]
     public sealed class Plugin : BasePlugin
     {
         internal static ManualLogSource L;
@@ -65,6 +65,9 @@ namespace DoW4CustomMaps
             Patch(h, typeof(BattleSerializationUtil), "LoadScenarioConfig", nameof(Hooks.LoadScenarioPrefix), null);
             Patch(h, typeof(BattleSerializationUtil), "LoadBattlefieldConfig", nameof(Hooks.LoadBattlefieldPrefix), null);
             Patch(h, typeof(BattleSerializationUtil), "LoadBattlePlanConfig", nameof(Hooks.LoadBattlePlanPrefix), null);
+            // Some maps come with base blueprints (build layouts for the AI), stored in a folder named after the map.
+            Patch(h, typeof(BattleSerializationUtil), "GetCustomBaseBlueprintPath", nameof(Hooks.BlueprintFolderPrefix), null);
+            Patch(h, typeof(BattleSerializationUtil), "GetCustomBaseBlueprintPaths", nameof(Hooks.BlueprintFolderPrefix), null);
             if (LocalizeHook.Value)
             {
                 // LocalizationService.Localize cannot be hooked (its TextReplacement[] parameter has no usable interop
@@ -357,6 +360,56 @@ namespace DoW4CustomMaps
             WriteBuilt(m, "scenario.json", scenarioJson);
             WriteBuilt(m, "battlefield.json", battlefieldJson);
             WriteBuilt(m, "battleplan.json", planJson);
+            if (Plugin.Diagnostics.Value)
+            {
+                WriteBlueprints(m, p);
+            }
+        }
+
+        /// <summary>Diagnostics: copies of the base blueprints the source map's battle plan names.</summary>
+        static void WriteBlueprints(Map m, string planJson)
+        {
+            try
+            {
+                var seen = new HashSet<string>();
+                foreach (System.Text.RegularExpressions.Match match in
+                    System.Text.RegularExpressions.Regex.Matches(planJson, "\"BlueprintIdentifier\"\\s*:\\s*\"([^\"]+)\""))
+                {
+                    var id = match.Groups[1].Value;
+                    if (!seen.Add(id))
+                    {
+                        continue;
+                    }
+
+                    var path = BattleSerializationUtil.GetCustomBaseBlueprintPath(m.Recipe.Source, id);
+                    if (!KingArt.GameCore.Utils.FileUtil.Exists(path))
+                    {
+                        path = BattleSerializationUtil.GetTemplateBaseBlueprintPath(id);
+                    }
+
+                    var found = KingArt.GameCore.Utils.FileUtil.Exists(path);
+                    Diag.LogFew("blueprint-file", path + (found ? "" : " MISSING"), 4);
+                    if (found)
+                    {
+                        WriteBuilt(m, "blueprint_" + id + ".json", KingArt.GameCore.Utils.FileUtil.ReadAllText(path));
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Diag.Log("blueprint dump failed: " + e.Message);
+            }
+        }
+
+        /// <summary>The game's map a custom map was made from, or null for any other id.</summary>
+        internal static string SourceOf(string id)
+        {
+            if (id == null || !All.TryGetValue(id, out var m))
+            {
+                return null;
+            }
+
+            return m.Recipe != null ? m.Recipe.Source : m.ArtSource;
         }
 
         /// <summary>Asset keys that start with a custom map's id are pointed at the map whose art it borrows.</summary>
@@ -566,6 +619,17 @@ namespace DoW4CustomMaps
                     __result = true;
                     return;
                 }
+            }
+        }
+
+        /// <summary>A custom map uses the base blueprints of the map it was made from.</summary>
+        public static void BlueprintFolderPrefix(ref string battlePlanIdentifier)
+        {
+            var source = Maps.SourceOf(battlePlanIdentifier);
+            if (source != null)
+            {
+                Diag.LogFew("blueprint", battlePlanIdentifier + " reads the blueprints of " + source, 3);
+                battlePlanIdentifier = source;
             }
         }
 

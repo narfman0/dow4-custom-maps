@@ -1,0 +1,39 @@
+{
+  // Wrecked Sprawl for 8. The original is a 4-player free-for-all on the largest map in the game. Each original
+  // player gets a neighbour on the same team (5 with 1, 6 with 4, 7 with 2, 8 with 3), so the default is four teams
+  // of two. Drafted with tools/propose.py (4 new players, --power 22 --spacing 70).
+  "id": "HiveCity_Slums_Custom_WreckedSprawl_8P",
+  "source": "HiveCity_Slums_mp_4p_01",
+  "baseTemplate": "HC_SL_4P_01_BP_Template_01",
+  "title": "Wrecked Sprawl (8 players)",
+  "description": "Custom map: Wrecked Sprawl with four extra bases. Four teams of two by default; change teams in the lobby for a free-for-all or 4v4.",
+  "expect": {"configs": "9e4b30d5f694de35", "baseTemplate": "4b353a9bf9122de0"},
+  "addSlots": [
+    {"slot": 5, "like": 1, "team": 1, "hq": [-396, -22], "muster": [-387, -46], "cameraRotation": 45, "color": [0.55, 0.3, 0.1], "turretPlots": [235, 236], "heavyTurretPlots": [229]},
+    {"slot": 6, "like": 4, "team": 4, "hq": [387, -228], "muster": [361, -223], "cameraRotation": 225, "color": [0.9, 0.9, 0.9], "turretPlots": [114, 110], "heavyTurretPlots": [112]},
+    {"slot": 7, "like": 2, "team": 2, "hq": [-4, 146], "muster": [-17, 182], "cameraRotation": 315, "color": [0.0, 0.45, 0.2], "turretPlots": [262, 135], "heavyTurretPlots": [72]},
+    {"slot": 8, "like": 3, "team": 3, "hq": [3, -404], "muster": [-2, -378], "cameraRotation": 135, "color": [0.5, 0.0, 1.0], "turretPlots": [86, 103], "heavyTurretPlots": [88]}
+  ],
+  "removePlots": {"buildings": [226, 57], "connectors": [586, 492, 654], "fortifications": [237, 113, 265, 87]},
+  "teams": 8,
+  "resources": [
+    {"kind": "power_open", "at": [160, -418]},
+    {"kind": "power_open", "at": [-161, 160], "facing": 180},
+    {"kind": "power_open", "at": [328, -266]},
+    {"kind": "power_open", "at": [-329, 10], "facing": 180},
+    {"kind": "power_open", "at": [368, -430]},
+    {"kind": "power_open", "at": [-369, 172], "facing": 180},
+    {"kind": "power_open", "at": [-76, 174]},
+    {"kind": "power_open", "at": [75, -428], "facing": 180},
+    {"kind": "requisition", "at": [-100, -142]},
+    {"kind": "requisition", "at": [99, -120], "facing": 180},
+    {"kind": "requisition", "at": [72, 42]},
+    {"kind": "requisition", "at": [-73, -292], "facing": 180},
+    {"kind": "requisition", "at": [208, 158]},
+    {"kind": "requisition", "at": [-205, -412], "facing": 180},
+    {"kind": "requisition", "at": [416, 14]},
+    {"kind": "requisition", "at": [-417, -272], "facing": 180},
+    {"kind": "requisition", "at": [-16, 46]},
+    {"kind": "requisition", "at": [13, -296], "facing": 180}
+  ]
+}
