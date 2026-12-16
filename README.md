@@ -122,6 +122,7 @@ The plugin cannot be built on GitHub's servers, because compiling needs assembli
 | `AutoPlay/` | Developer plugin: starts a scenario and plays it AI against AI unattended, with screenshots and a log of every spawn. Inert unless a request file is present. |
 | `tools/make_pack.py` | Reference implementation of the map builder, working on a local dump. |
 | `tools/buildcheck/` | Runs `MapBuilder.cs` outside the game and compares its output with `make_pack.py`'s. |
+| `tools/survey.py` | Ranks the game's maps by room for extra bases and proposes mirrored pairs of base sites. |
 | `tools/draw_map.py`, `tools/mapgeo.py` | Draw a map's walkable area and plots; measure clearance when choosing positions. |
 | `tools/autorun.sh` | Runs the game unattended on a Linux machine over ssh for testing. |
 
