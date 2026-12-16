@@ -44,12 +44,12 @@ Tested, in single-player skirmish against the AI:
 - The map loads from the skirmish menu; all eight players get a base and play; teams are 1, 2, 3, 7 against
   4, 5, 6, 8 by default.
 - The lobby shows eight rows, and an AI difficulty set on a row is the one the match starts with.
+- Rows 7 and 8 work with the mouse (faction, team and AI difficulty). The list has to be scrolled to reach row 8.
 - The AI captures the added power nodes.
 
 Not tested:
 
 - **A match played to the end.** Test matches were stopped after a few minutes.
-- **Using the mouse on lobby rows 7 and 8** (dropdowns, removing the AI) and scrolling the list.
 - **Multiplayer.** The game is lockstep peer-to-peer, so every player would need the identical mod and recipes.
   Nothing here has been tried online. Do not take a modded game into ranked or public matches: turn BepInEx off
   first (`enabled = false` in `doorstop_config.ini`).
