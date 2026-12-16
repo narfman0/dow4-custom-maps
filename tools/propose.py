@@ -317,9 +317,10 @@ def draft(sid, name, title, count, wanted=None, spacing=75, power_clear=26, free
     resources = []
     for kind, want in (("power_open", add_power), ("requisition", add_req)):
         got = p.resource_pairs(kind, want, new_hqs, gone, taken, spacing, power_clear)
-        print(f"{kind}: wanted {want}, placed {2 * len(got)}: {got}")
-        for a, b in got:
-            resources += [{"kind": kind, "at": list(a)}, {"kind": kind, "at": list(b), "facing": 180}]
+        print(f"{kind}: wanted {want}, placed {sum(len(g) for g in got)}: {got}")
+        for group in got:
+            # one point per side; the second of a pair faces the other way
+            resources += [{"kind": kind, "at": list(at), **({"facing": 180} if i == 1 else {})} for i, at in enumerate(group)]
     print(f"resources: {req} requisition / {power} power for {n} -> {req + sum(r['kind'] == 'requisition' for r in resources)} / "
           f"{power + sum(r['kind'] != 'requisition' for r in resources)} for {n + len(slots)}")
     parts = sid.split("_")
