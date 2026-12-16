@@ -1,7 +1,8 @@
 # DoW4 Custom Maps
 
 A BepInEx plugin for Warhammer 40,000: Dawn of War IV that adds custom skirmish maps, including maps with more
-than six players. It ships with one map: **Labyrinth of Steel (8 players)**, a 4v4 version of the game's 3v3 map.
+than six players. It ships with two 4v4 versions of the game's 3v3 maps: **Labyrinth of Steel (8 players)** and
+**Scarred Land (8 players)**.
 
 Maps are described by small *recipe* files: a list of changes to a map that ships with the game. The plugin builds
 the map on your machine from your own game files when the game starts. This repository and its releases contain no
@@ -12,18 +13,22 @@ game data, and nothing in the game folder is modified.
 
 ## What you get
 
-- **Labyrinth of Steel (8 players)** in the skirmish map list. Two extra bases sit in the two unused pockets of the
-  map (top right for the top team, bottom left for the bottom team). Each new player gets what the other six get:
-  headquarters, starting turrets, hero, starting units and a full base layout for the AI to build on.
-- Four more requisition points and two more power nodes (15 and 8 instead of 11 and 6), placed in mirrored pairs,
-  so eight players have the same share six have on the original.
+- **Labyrinth of Steel (8 players)** and **Scarred Land (8 players)** in the skirmish map list. Each has two extra
+  bases, one per team. Each new player gets what the other six get: headquarters, starting turrets, hero, starting
+  units and base plots for the AI to build on.
+  - Labyrinth of Steel: the new bases sit in the two unused pockets of the map (top right and bottom left).
+  - Scarred Land: each new base sits between two bases of its own team, well behind the front.
+- More resource points, placed in mirrored pairs, so eight players have about the share six have on the original:
+  Labyrinth of Steel goes from 11 requisition and 6 power to 15 and 8, Scarred Land from 14 and 9 to 18 and 11.
 - A skirmish lobby that shows a row for every player. The game draws six rows whatever the map; the plugin adds
   the rest, and the game fills them in like the others (faction, team, colour, AI difficulty). The list scrolls.
-- Up to eight teams to choose from on that map.
+- Up to eight teams to choose from on those maps.
 
 ![Labyrinth of Steel with eight bases](docs/labyrinth-8p.jpg)
 
-Rings are headquarters (7 top right, 8 bottom left), yellow R requisition points, blue P power nodes.
+![Scarred Land with eight bases](docs/scarred-land-8p.jpg)
+
+Rings are headquarters (players 7 and 8 are the new ones), yellow R requisition points, blue P power nodes.
 
 ## Install
 
@@ -31,7 +36,7 @@ Rings are headquarters (7 top right, 8 bottom left), yellow R requisition points
    start the game once so it finishes its first-run setup.
 2. Download the zip from this repository's Releases page and unpack it into the game folder, next to
    `DawnOfWar4.exe`. It adds one folder: `BepInEx/plugins/DoW4CustomMaps/`.
-3. Start the game. The map is in the skirmish map list.
+3. Start the game. The maps are in the skirmish map list.
 
 On Linux/Proton the BepInEx pack needs the Steam launch option `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
 
@@ -41,11 +46,11 @@ To remove the mod, delete `BepInEx/plugins/DoW4CustomMaps/`.
 
 Tested, in single-player skirmish against the AI:
 
-- The map loads from the skirmish menu; all eight players get a base and play; teams are 1, 2, 3, 7 against
+- Both maps load from the skirmish menu; all eight players get a base and play; teams are 1, 2, 3, 7 against
   4, 5, 6, 8 by default.
 - The lobby shows eight rows, and an AI difficulty set on a row is the one the match starts with.
 - Rows 7 and 8 work with the mouse (faction, team and AI difficulty). The list has to be scrolled to reach row 8.
-- The AI captures the added power nodes.
+- The AI captures the added power nodes, and the new players' AI builds production buildings.
 
 Not tested:
 
@@ -53,7 +58,7 @@ Not tested:
 - **Multiplayer.** The game is lockstep peer-to-peer, so every player would need the identical mod and recipes.
   Nothing here has been tried online. Do not take a modded game into ranked or public matches: turn BepInEx off
   first (`enabled = false` in `doorstop_config.ini`).
-- **Domination and Dropzone** on the 8-player map.
+- **Domination and Dropzone** on the 8-player maps.
 - **Team setups other than the default 4v4** (the map offers eight teams, but only the default was played).
 - **Windows.** The game runs the same Windows build under Proton, so it should behave the same, but it has only
   been run on Linux.
@@ -86,6 +91,8 @@ A recipe is a JSON file in `BepInEx/plugins/DoW4CustomMaps/recipes/`. It names a
 - `addSlots` adds a player as a copy of player `like`. `hq` is where the headquarters goes, `muster` where the
   hero and starting units appear. `turretPlots` and `heavyTurretPlots` are ids of existing fortification plots that
   nobody owns.
+- `removePlots` (`{"buildings": [49], "connectors": [494]}`) takes plots out of the base layout. Open ground is
+  usually covered in building plots, so a new headquarters tends to stand on one.
 - `remapSlots` (`{"1": 4, "4": 1}`) makes players trade starting positions.
 - `resources` adds capture points: `requisition`, `power_edge`, `power_open` or `power_corner`.
 - `expect` holds fingerprints of the game data the recipe was written for; the plugin warns when they differ.

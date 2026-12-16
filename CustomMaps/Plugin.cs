@@ -32,7 +32,7 @@ namespace DoW4CustomMaps
     /// The configs are deserialized with the game's serializer and added to ConfigService's tables after the game has
     /// filled them, so the skirmish map list sees them. Nothing is written to the game's files.
     /// </summary>
-    [BepInPlugin("narfman0.dow4.custommaps", "DoW4 Custom Maps", "0.2.0")]
+    [BepInPlugin("narfman0.dow4.custommaps", "DoW4 Custom Maps", "0.3.0")]
     public sealed class Plugin : BasePlugin
     {
         internal static ManualLogSource L;

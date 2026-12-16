@@ -5,8 +5,8 @@ Reference implementation: the plugin builds the same maps in the game from recip
 tools/buildcheck compares the two, so change both together. Packs hold game data: for local testing only.
 
 Usage:
-    make_pack.py labyrinth-swap          # 6-player Labyrinth of Steel with the two sides' starts swapped
-    make_pack.py labyrinth-8p            # Labyrinth of Steel with two extra bases (4v4)
+    make_pack.py                         # every recipe in recipes/ and recipes-dev/
+    make_pack.py recipes/<file>.json     # one recipe
 
 Output goes to ../packs/<new id>/ and is what the DoW4CustomMaps plugin loads from
 BepInEx/plugins/DoW4CustomMaps/maps/<new id>/.
@@ -82,30 +82,6 @@ def write_pack(new_id, scenario, battlefield, battleplan, meta, config_files=Non
         print(f"  {str(f.relative_to(out)):90} {f.stat().st_size:>9,} bytes")
 
 
-def labyrinth_swap():
-    source = "HiveCity_Manufactorum_HiveCity_01_Skirmish_6P_01"
-    new_id = "HiveCity_Manufactorum_Custom_LabyrinthSwap_6P"
-    scenario, battlefield, battleplan = (copy.deepcopy(c) for c in load(source))
-
-    # Slots 1-3 (team 1) take the starts of slots 4-6 (team 2) and the other way round.
-    mapping = {1: 4, 2: 5, 3: 6, 4: 1, 5: 2, 6: 3}
-    remap_slot_ids(battleplan["Data"], mapping)
-    # The bases themselves (HQ, turrets) come from the base template, which names a slot per plot.
-    templates = clone_base_templates(battleplan, new_id, lambda template: remap_slot_ids(template["Plots"], mapping))
-
-    slots = player_slots(scenario)
-    cameras = {i: (slots[i]["CameraStartPosition"], slots[i]["CameraStartRotation"]) for i in slots}
-    for i, j in mapping.items():
-        slots[j]["CameraStartPosition"], slots[j]["CameraStartRotation"] = cameras[i]
-
-    meta = {
-        "source": source,
-        "title": "Labyrinth of Steel (Swapped)",
-        "description": "Custom map test: Labyrinth of Steel with the two sides' starting positions swapped.",
-    }
-    write_pack(new_id, scenario, battlefield, battleplan, meta, templates)
-
-
 NUMBER_WORDS = {7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten"}
 STANDARD_TURRETS = ["bdg_spm_turretsmall_base_s1", "bdg_ork_banner_s1", "bdg_nec_turretsmall_gaussexterminator_s1",
                     "bdg_adm_turretsmall_cognishvystubber_s1"]
@@ -171,10 +147,12 @@ def add_slot(scenario, battleplan, template, suids, new, like, team, hq, muster,
 
     data["InstantActions"] += [clone(a) for a in data["InstantActions"]
                                if a["BattleSlotId"] == like and a.get("$type", "").find("Spawn") >= 0]
-    trigger = next(t for t in data["Triggers"] if any(a.get("BattleSlotId") == like for a in t["Actions"]))
-    trigger = clone(trigger)
-    trigger["Identifier"] = f"BaseSpawn_Player{new:02d}"
-    data["Triggers"].append(trigger)
+    # some maps spawn the starting units from a trigger, others from the instant actions copied above
+    trigger = next((t for t in data["Triggers"] if any(a.get("BattleSlotId") == like for a in t["Actions"])), None)
+    if trigger is not None:
+        trigger = clone(trigger)
+        trigger["Identifier"] = f"BaseSpawn_Player{new:02d}"
+        data["Triggers"].append(trigger)
     link = copy.deepcopy(next(e for e in data["BattleSlotBaseTemplates"] if e["BattleSlotId"] == like))
     link["SUID"], link["BattleSlotId"] = next(suids), new
     data["BattleSlotBaseTemplates"].append(link)
@@ -227,53 +205,96 @@ def add_resource(battleplan, suids, kind, x, y, direction=0.0):
     actions.append(action)
 
 
-def labyrinth_8p():
-    """Labyrinth of Steel as 4v4: two extra bases in the unused pockets (top right for the top team, bottom left
-    for the bottom team). Both pockets already have three unowned fortification plots and a requisition point."""
-    source = "HiveCity_Manufactorum_HiveCity_01_Skirmish_6P_01"
-    new_id = "HiveCity_Manufactorum_Custom_Labyrinth_8P"
+def read_recipe(path):
+    """Recipes are JSON with // comments (whole-line or after a value)."""
+    lines = []
+    for line in Path(path).read_text().splitlines():
+        out, in_string, k = [], False, 0
+        while k < len(line):
+            c = line[k]
+            if in_string:
+                out.append(c)
+                if c == "\\":
+                    out.append(line[k + 1])
+                    k += 1
+                elif c == '"':
+                    in_string = False
+            elif c == '"':
+                in_string = True
+                out.append(c)
+            elif line.startswith("//", k):
+                break
+            else:
+                out.append(c)
+            k += 1
+        lines.append("".join(out))
+    return json.loads("\n".join(lines))
+
+
+def remove_plots(template, kind, ids):
+    """Take plots out of a base layout (for example a building plot a new headquarters stands on)."""
+    for plot_id in ids:
+        found = [p for p in template["Plots"] if p["Identifier"] == f"plot_{kind}" and p["Id"] == plot_id]
+        if len(found) != 1:
+            sys.exit(f"removePlots: {len(found)} {kind} plots have id {plot_id}")
+        template["Plots"].remove(found[0])
+
+
+def build(recipe):
+    """Apply a recipe (see CustomMaps/MapBuilder.cs for the format) to the dumped source map and write the pack."""
+    source, new_id = recipe["source"], recipe["id"]
     scenario, battlefield, battleplan = (copy.deepcopy(c) for c in load(source))
     data = battleplan["Data"]
-    start = max(data["NextSUID"], 80000)
-    suids = iter(range(start, start + 100000))
+    remap = {int(k): v for k, v in recipe.get("remapSlots", {}).items()}
+    add = recipe.get("addSlots", [])
+    removed = recipe.get("removePlots", {})
+    templates = {}
 
-    templates = clone_base_templates(battleplan, new_id, lambda template: None)
-    template = next(iter(templates.values()))
-    add_slot(scenario, battleplan, template, suids, new=7, like=3, team=1, hq=(262.0, 160.0), muster=(222.0, 160.0),
-             camera_rotation=45, color=(1.0, 0.5, 0.0), turret_plots=[128, 132], heavy_plots=[127])
-    add_slot(scenario, battleplan, template, suids, new=8, like=4, team=2, hq=(-76.0, -356.0), muster=(-30.0, -346.0),
-             camera_rotation=225, color=(0.55, 0.3, 0.1), turret_plots=[131, 129], heavy_plots=[266])
+    if remap:
+        remap_slot_ids(data, remap)
+        slots = player_slots(scenario)
+        cameras = {i: (slots[i]["CameraStartPosition"], slots[i]["CameraStartRotation"]) for i in slots}
+        for i, j in remap.items():
+            slots[j]["CameraStartPosition"], slots[j]["CameraStartRotation"] = cameras[i]
 
-    # every player may pick any of 8 teams (free-for-all needs one team per player)
-    teams = scenario["TeamConfigs"]
-    for team_id in (7, 8):
-        team = copy.deepcopy(teams[-1])
-        team["TeamId"] = team_id
-        renumber(team, suids)
-        teams.append(team)
-    for slot in player_slots(scenario).values():
-        slot["AvailableTeams"] = list(range(1, 9))
-    # Extra resource points so 8 players get the same share as 6 do on the original (11 -> 15 requisition,
-    # 6 -> 8 power). The map is point-symmetric about (92, -92); each pair is one point and its mirror image.
-    # Spots were picked with tools/mapgeo.py: clear of walls (>= 17) and of small props (>= 9).
-    for x, y in ((-110.0, 23.0), (84.0, -333.0)):
-        add_resource(battleplan, suids, "requisition", x, y)
-        add_resource(battleplan, suids, "requisition", 184.0 - x, -184.0 - y, math.pi)
-    add_resource(battleplan, suids, "power_edge", 74.0, 83.0, 0.0)
-    add_resource(battleplan, suids, "power_edge", 110.0, -267.0, math.pi)
-    data["NextSUID"] = next(suids) + 1
+    if remap or add or removed:
+        def edit(template):
+            if remap:
+                remap_slot_ids(template["Plots"], remap)
+            for kind, ids in removed.items():
+                remove_plots(template, kind, ids)
+        templates = clone_base_templates(battleplan, new_id, edit)
 
-    meta = {
-        "source": source,
-        "title": "Labyrinth of Steel (8 players)",
-        "description": "Custom map: Labyrinth of Steel with two extra bases, for 4v4.",
-    }
+    if add or recipe.get("teams") or recipe.get("resources"):
+        start = max(data["NextSUID"], 80000)
+        suids = iter(range(start, start + 100000))
+        template = next(iter(templates.values())) if templates else None
+        for n in add:
+            add_slot(scenario, battleplan, template, suids, new=n["slot"], like=n["like"], team=n["team"],
+                     hq=tuple(map(float, n["hq"])), muster=tuple(map(float, n["muster"])),
+                     camera_rotation=n.get("cameraRotation", 0), color=tuple(n["color"]),
+                     turret_plots=n.get("turretPlots", []), heavy_plots=n.get("heavyTurretPlots", []))
+        if recipe.get("teams"):
+            # every player may pick any of the teams (free-for-all needs one team per player)
+            teams = scenario["TeamConfigs"]
+            for team_id in range(max(t["TeamId"] for t in teams) + 1, recipe["teams"] + 1):
+                team = copy.deepcopy(teams[-1])
+                team["TeamId"] = team_id
+                renumber(team, suids)
+                teams.append(team)
+            for slot in player_slots(scenario).values():
+                slot["AvailableTeams"] = list(range(1, recipe["teams"] + 1))
+        for point in recipe.get("resources", []):
+            facing = point.get("facing", 0)
+            add_resource(battleplan, suids, point["kind"], float(point["at"][0]), float(point["at"][1]),
+                         math.pi if facing == 180 else facing * math.pi / 180.0)
+        data["NextSUID"] = next(suids) + 1
+
+    meta = {"source": source, "title": recipe.get("title", new_id), "description": recipe.get("description", "")}
     write_pack(new_id, scenario, battlefield, battleplan, meta, templates)
 
 
-RECIPES = {"labyrinth-swap": labyrinth_swap, "labyrinth-8p": labyrinth_8p}
-
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in RECIPES:
-        sys.exit(f"usage: {sys.argv[0]} <{'|'.join(RECIPES)}>")
-    RECIPES[sys.argv[1]]()
+    files = [Path(a) for a in sys.argv[1:]] or sorted((ROOT / "recipes").glob("*.json")) + sorted((ROOT / "recipes-dev").glob("*.json"))
+    for f in files:
+        build(read_recipe(f))

@@ -1,0 +1,36 @@
+{
+  // Scarred Land as 4v4. Each team gets a fourth base between two of its own, well behind its front:
+  // player 7 between the bases of players 2 and 3, player 8 between those of players 5 and 6.
+  "id": "DesertWasteland_BarrenFrontline_Custom_ScarredLand_8P",
+  "source": "DesertWasteland_BarrenFrontline_BarrenFrontline_Skirmish_6p",
+  "baseTemplate": "DW_BP_6P_01_BP_Template_01",
+  "title": "Scarred Land (8 players)",
+  "description": "Custom map: Scarred Land with two extra bases, for 4v4.",
+  "expect": {"configs": "4f2badb9528e2b6a", "baseTemplate": "333a4ec812ec0841"},
+
+  "addSlots": [
+    {"slot": 7, "like": 3, "team": 1, "hq": [166, 150], "muster": [142, 141], "cameraRotation": 315,
+     "color": [1.0, 0.5, 0.0], "turretPlots": [151, 118], "heavyTurretPlots": [201]},
+    {"slot": 8, "like": 5, "team": 2, "hq": [-157, -168], "muster": [-120, -175], "cameraRotation": 135,
+     "color": [0.55, 0.3, 0.1], "turretPlots": [179, 185], "heavyTurretPlots": [183]}
+  ],
+
+  // The open ground is covered in building plots; each new headquarters stands on one (and player 8's also on
+  // a connector plot), so those go.
+  "removePlots": {"buildings": [49, 64], "connectors": [494]},
+
+  // every player may pick any of 8 teams (free-for-all needs one team per player)
+  "teams": 8,
+
+  // The new bases take over a requisition point and a power node that sat between their neighbours. In return
+  // each of the six original bases gets one more point close to home: 14 -> 18 requisition, 9 -> 11 power.
+  // The map mirrors across a diagonal; each pair is one point and its mirror image.
+  "resources": [
+    {"kind": "requisition", "at": [7, 298]},
+    {"kind": "requisition", "at": [-301, 11], "facing": 180},
+    {"kind": "requisition", "at": [207, 254]},
+    {"kind": "requisition", "at": [-263, -196], "facing": 180},
+    {"kind": "power_open", "at": [259, 50]},
+    {"kind": "power_open", "at": [-71, -258], "facing": 180}
+  ]
+}

@@ -32,13 +32,17 @@ namespace DoW4CustomMaps
     ///   "remapSlots": {"1": 4, "4": 1},               optional: players trade starting positions
     ///   "addSlots": [{"slot": 7, "like": 3, "team": 1, "hq": [x, y], "muster": [x, y], "cameraRotation": 45,
     ///                 "color": [r, g, b], "turretPlots": [ids], "heavyTurretPlots": [ids]}],
+    ///   "removePlots": {"buildings": [49], "connectors": [494], "fortifications": []},
+    ///                                                 optional: plots to take out of the base layout, for example
+    ///                                                 the building plot a new headquarters stands on
     ///   "teams": 8,                                   optional: number of teams players may choose from
     ///   "resources": [{"kind": "requisition|power_edge|power_open|power_corner", "at": [x, y], "facing": 180}]
     /// }
     ///
     /// addSlots: the new player is a copy of player "like" (starting units, hero, faction choices). "hq" is where the
     /// headquarters goes, "muster" where the hero and starting units appear. turretPlots / heavyTurretPlots are ids
-    /// of existing fortification plots nobody owns; they get the starting turrets.
+    /// of existing fortification plots nobody owns; they get the starting turrets. Open ground on a map is usually
+    /// covered in building plots, so a new headquarters tends to stand on one: list it in removePlots.
     /// </summary>
     internal sealed class Recipe
     {
@@ -58,6 +62,7 @@ namespace DoW4CustomMaps
 
         internal string Id, Source, BaseTemplate, Title, Description, Art, ExpectConfigs, ExpectBaseTemplate;
         internal Dictionary<long, long> RemapSlots = new Dictionary<long, long>();
+        internal List<KeyValuePair<string, long>> RemovePlots = new List<KeyValuePair<string, long>>();
         internal List<NewSlot> AddSlots = new List<NewSlot>();
         internal List<ResourcePoint> Resources = new List<ResourcePoint>();
         internal int Teams;
@@ -75,7 +80,7 @@ namespace DoW4CustomMaps
         /// <summary>Id (and file name) of this map's own copy of the base layout.</summary>
         internal string TemplateId => Id + "_BP_Template_01";
 
-        internal bool EditsBaseTemplate => RemapSlots.Count > 0 || AddSlots.Count > 0;
+        internal bool EditsBaseTemplate => RemapSlots.Count > 0 || AddSlots.Count > 0 || RemovePlots.Count > 0;
 
         internal static Recipe Parse(string json)
         {
@@ -173,6 +178,17 @@ namespace DoW4CustomMaps
                     }
                 }
 
+                if (root.TryGetProperty("removePlots", out var remove))
+                {
+                    foreach (var kind in remove.EnumerateObject())
+                    {
+                        foreach (var id in kind.Value.EnumerateArray())
+                        {
+                            r.RemovePlots.Add(new KeyValuePair<string, long>(kind.Name, id.GetInt64()));
+                        }
+                    }
+                }
+
                 if (root.TryGetProperty("teams", out var teams))
                 {
                     r.Teams = teams.GetInt32();
@@ -209,7 +225,7 @@ namespace DoW4CustomMaps
 
                 if (r.EditsBaseTemplate && string.IsNullOrEmpty(r.BaseTemplate))
                 {
-                    throw new RecipeException("\"baseTemplate\" is needed when remapSlots or addSlots is used");
+                    throw new RecipeException("\"baseTemplate\" is needed when remapSlots, addSlots or removePlots is used");
                 }
 
                 return r;
@@ -318,6 +334,25 @@ namespace DoW4CustomMaps
             if (recipe.RemapSlots.Count > 0)
             {
                 Remap(plots, recipe.RemapSlots);
+            }
+
+            foreach (var remove in recipe.RemovePlots)
+            {
+                var found = new List<JsonNode>();
+                foreach (var node in plots)
+                {
+                    if (node is JsonObject p && Str(p["Identifier"]) == "plot_" + remove.Key && IntIs(p["Id"], remove.Value))
+                    {
+                        found.Add(node);
+                    }
+                }
+
+                if (found.Count != 1)
+                {
+                    throw new RecipeException("removePlots: " + found.Count + " " + remove.Key + " plots have id " + remove.Value);
+                }
+
+                plots.Remove(found[0]);
             }
 
             foreach (var slot in recipe.AddSlots)
@@ -587,14 +622,13 @@ namespace DoW4CustomMaps
                 }
             }
 
-            if (trigger == null)
+            // some maps spawn the starting units from a trigger, others from the instant actions copied above
+            if (trigger != null)
             {
-                throw new RecipeException("player " + n.Like + " has no starting-units trigger to copy");
+                var newTrigger = CloneForNewSlot(trigger);
+                newTrigger["Identifier"] = JsonValue.Create("BaseSpawn_Player" + n.Slot.ToString("00"));
+                triggers.Add(newTrigger);
             }
-
-            var newTrigger = CloneForNewSlot(trigger);
-            newTrigger["Identifier"] = JsonValue.Create("BaseSpawn_Player" + n.Slot.ToString("00"));
-            triggers.Add(newTrigger);
 
             var links = Arr(data, "BattleSlotBaseTemplates", "battle plan");
             JsonNode newLink = null;
