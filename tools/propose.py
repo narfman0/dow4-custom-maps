@@ -198,6 +198,8 @@ class Planner:
 
     def choose(self, ranked, count, wanted=None):
         if wanted:
+            if not all(1 <= i <= len(ranked) for i in wanted):
+                sys.exit(f"--pairs: there are {len(ranked)} options")
             return [ranked[i - 1] for i in wanted]
         picked = []
         for score, a, b in ranked:

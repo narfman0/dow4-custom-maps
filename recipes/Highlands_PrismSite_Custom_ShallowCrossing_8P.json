@@ -1,6 +1,6 @@
 {
   // Shallow Crossing as 4v4. Each team gets a fourth base on its own map edge, between its top and middle bases.
-  // Drafted with tools/propose.py (--pairs 2 --spacing 60 --power 22), then checked on a drawing of the map.
+  // From a tools/propose.py draft: of the two pairs of sites it offered, the one on the map edge (the deeper one).
   "id": "Highlands_PrismSite_Custom_ShallowCrossing_8P",
   "source": "Highlands_PrismSite_mp_6p_01",
   "baseTemplate": "HL_PS_6P_01_BP_Template_01",
