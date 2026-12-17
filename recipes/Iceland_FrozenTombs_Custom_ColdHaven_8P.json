@@ -1,0 +1,32 @@
+{
+  // Cold Haven as 4v4. The map is not symmetric enough to mirror sites, so each team's two extra bases were picked
+  // by themselves, matched on distance to the enemy. Drafted with tools/propose.py (4 --free --power 22 --spacing 65).
+  "id": "Iceland_FrozenTombs_Custom_ColdHaven_8P",
+  "source": "Iceland_FrozenTombs_mp_4p_01",
+  "baseTemplate": "IL_FT_4P_01_BP_Template_01",
+  "title": "Cold Haven (8 players)",
+  "description": "Custom map: Cold Haven with four extra bases, for 4v4.",
+  "expect": {"configs": "ad435314e6d81ff5", "baseTemplate": "43daa37c2248aeba"},
+  "addSlots": [
+    {"slot": 5, "like": 1, "team": 1, "hq": [-154, 169], "muster": [-149, 143], "cameraRotation": 45, "color": [0.55, 0.3, 0.1], "turretPlots": [65, 67], "heavyTurretPlots": [68]},
+    {"slot": 6, "like": 2, "team": 1, "hq": [350, 177], "muster": [345, 151], "cameraRotation": 45, "color": [0.9, 0.9, 0.9], "turretPlots": [106, 364], "heavyTurretPlots": [87]},
+    {"slot": 7, "like": 3, "team": 2, "hq": [-154, -219], "muster": [-131, -206], "cameraRotation": 225, "color": [0.0, 0.45, 0.2], "turretPlots": [116, 140], "heavyTurretPlots": [111]},
+    {"slot": 8, "like": 4, "team": 2, "hq": [142, -127], "muster": [129, -104], "cameraRotation": 225, "color": [0.5, 0.0, 1.0], "turretPlots": [120, 119], "heavyTurretPlots": [139]}
+  ],
+  "removePlots": {"buildings": [34], "connectors": [295, 308], "fortifications": [86, 112]},
+  "teams": 8,
+  "resources": [
+    {"kind": "power_open", "at": [178, 189]},
+    {"kind": "power_open", "at": [154, -291], "facing": 180},
+    {"kind": "power_open", "at": [-58, 117]},
+    {"kind": "power_open", "at": [230, -31], "facing": 180},
+    {"kind": "requisition", "at": [-58, 281]},
+    {"kind": "requisition", "at": [-50, -127], "facing": 180},
+    {"kind": "requisition", "at": [222, 97]},
+    {"kind": "requisition", "at": [82, -79], "facing": 180},
+    {"kind": "requisition", "at": [94, 129]},
+    {"kind": "requisition", "at": [-142, -119], "facing": 180},
+    {"kind": "requisition", "at": [274, 185]},
+    {"kind": "requisition", "at": [290, -207], "facing": 180}
+  ]
+}

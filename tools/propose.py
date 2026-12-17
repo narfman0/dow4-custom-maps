@@ -9,6 +9,9 @@
                      distance to the enemy) instead of a site and its mirror image, with slightly looser site rules
     --depth 0.45     how near the enemy a new base may be, as a share of the distance between the closest enemy
                      headquarters the map already has (default 0.6)
+    --sites "1:327,-437 2:407,-693"
+                     use these headquarters sites (team:x,y; without a team, the nearest player's) instead of
+                     searching; the tool still works out plots to remove, muster points, turrets and resources
     --out FILE       save the draft to FILE (for looking at a draft without adding it to recipes/)
     --spacing 60     smallest distance between resource points (default 75)
     --power 22       clearance a power node needs (default 26)
@@ -150,7 +153,8 @@ class Planner:
         ranked = []
         for score, sites in sorted(found, key=lambda t: -t[0]):
             # no two bases may start with the same turret plot: the base with the fewest plots in reach picks first
-            taken, ok = set(), True
+            # ... and none that another new headquarters stands on
+            taken, ok = {f for s in sites for f in s["remove"]["fortifications"]}, True
             for s in sorted(sites, key=lambda s: len(s["fort_all"])):
                 s["forts"] = [f for f in s["fort_all"] if f not in taken][:3]
                 taken |= set(s["forts"])
@@ -161,6 +165,33 @@ class Planner:
             if len(ranked) >= 6:
                 break
         return ranked
+
+    def fixed_sites(self, spec):
+        """Hand-picked sites: 'team:x,y' each. The same checks as a found site; the team may differ from the nearest player's."""
+        apart = lambda a, b: math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+        sites = []
+        for item in spec.split():
+            team, _, xy = item.rpartition(":")
+            x, y = (int(v) for v in xy.split(","))
+            s = self.site(x, y)
+            if not s:
+                sys.exit(f"({x}, {y}) is not a usable site (ground, room, a resource point or headquarters too near, or too few plots)")
+            s = dict(s)
+            if team and int(team) != s["team"]:
+                dist = {k: math.dist((x, y), v) for k, v in self.hqs.items()}
+                s["near"] = min((k for k in dist if self.team[k] == int(team)), key=lambda k: dist[k])
+                s["team"], s["ally"] = int(team), dist[s["near"]]
+                s["enemy"] = min(v for k, v in dist.items() if self.team[k] != s["team"])
+            sites.append(s)
+        taken = {f for s in sites for f in s["remove"]["fortifications"]}
+        for s in sorted(sites, key=lambda s: len(s["fort_all"])):
+            s["enemy"] = min([s["enemy"]] + [apart(s, o) for o in sites if o["team"] != s["team"]])
+            s["forts"] = [f for f in s["fort_all"] if f not in taken][:3]
+            taken |= set(s["forts"])
+            s["muster"] = self.muster(s["x"], s["y"], s["near"])
+            if len(s["forts"]) < 3 or s["muster"] is None:
+                sys.exit(f"({s['x']}, {s['y']}): no room for its turrets or starting units")
+        return [(0, *sites)]
 
     def free_pairs(self, count=2):
         """One site per team, each chosen for itself: deep (far from the enemy) and matched on that distance."""
@@ -321,7 +352,7 @@ class Planner:
         return out
 
 
-def draft(sid, name, title, count, wanted=None, spacing=75, power_clear=26, free=False, depth=0.6):
+def draft(sid, name, title, count, wanted=None, spacing=75, power_clear=26, free=False, depth=0.6, fixed=None):
     p = Planner(sid, free, depth)
     n = len(p.hqs)
     print(f"{sid}: {n} players, symmetry {p.sym_name} (typical mismatch {p.sym_miss:.0f}), base layout {p.template}, "
@@ -332,11 +363,12 @@ def draft(sid, name, title, count, wanted=None, spacing=75, power_clear=26, free
     # a map's third ("heavy") turret plot does not hold the same structures everywhere; copy what this map does
     others = [o for o in owned if set(o) != STANDARD]
     heavy = max(others, key=lambda o: sum(set(o) == set(q) for q in others)) if others else None
-    ranked = p.site_pairs(count)
+    ranked = p.fixed_sites(fixed) if fixed else p.site_pairs(count)
+    count = len(ranked[0]) - 1 if fixed else count
     for i, (score, *sites) in enumerate(ranked):
         print(f"  option {i + 1}: score {score:.0f}  " + "  |  ".join(
             f"({s['x']}, {s['y']}) by player {s['near']}, enemy {s['enemy']:.0f}, clearance {s['clear']:.0f}, plots {s['nb']}" for s in sites))
-    pairs = p.choose(ranked, count, wanted)
+    pairs = ranked if fixed else p.choose(ranked, count, wanted)
     if sum(len(q) - 1 for q in pairs) < count:
         print(f"only {sum(len(q) - 1 for q in pairs)} of {count} headquarters sites found")
     used = [(s["Color"]["R"], s["Color"]["G"], s["Color"]["B"]) for s in p.slots.values()]
@@ -410,7 +442,7 @@ if __name__ == "__main__":
     result = draft(args[0], args[1], args[2], int(args[3]) if len(args) > 3 else 2,
                    [int(v) for v in options["pairs"].split(",")] if "pairs" in options else None,
                    float(options.get("spacing", 75)), float(options.get("power", 26)), bool(options.get("free")),
-                   float(options.get("depth", 0.6)))
+                   float(options.get("depth", 0.6)), options.get("sites"))
     text = dump(result)
     if options.get("write") or options.get("out"):
         target = Path(options["out"]) if options.get("out") else ROOT / "recipes" / f"{result['id']}.json"

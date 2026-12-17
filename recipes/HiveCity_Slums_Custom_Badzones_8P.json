@@ -1,0 +1,34 @@
+{
+  // Badzones as 4v4. The two teams start in opposite corners; each gets two extra bases along its own side of the
+  // map. Drafted with tools/propose.py (4 --free --power 22 --spacing 65).
+  "id": "HiveCity_Slums_Custom_Badzones_8P",
+  "source": "HiveCity_Slums_Skirmish_4P_01",
+  "baseTemplate": "HC_SL_4P_02_BP_Template_01",
+  "title": "Badzones (8 players)",
+  "description": "Custom map: Badzones with four extra bases, for 4v4.",
+  "expect": {"configs": "0dcdc49c69959ccc", "baseTemplate": "d98622e2657851ec"},
+  "addSlots": [
+    {"slot": 5, "like": 2, "team": 1, "hq": [113, 209], "muster": [126, 186], "cameraRotation": 45, "color": [0.55, 0.3, 0.1], "turretPlots": [130, 131], "heavyTurretPlots": [133]},
+    {"slot": 6, "like": 2, "team": 1, "hq": [285, 189], "muster": [276, 165], "cameraRotation": 45, "color": [0.9, 0.9, 0.9], "turretPlots": [132, 137], "heavyTurretPlots": [149]},
+    {"slot": 7, "like": 3, "team": 2, "hq": [129, -423], "muster": [96, -429], "cameraRotation": 225, "color": [0.0, 0.45, 0.2], "turretPlots": [95, 96], "heavyTurretPlots": [92]},
+    {"slot": 8, "like": 3, "team": 2, "hq": [-87, -467], "muster": [-80, -430], "cameraRotation": 225, "color": [0.5, 0.0, 1.0], "turretPlots": [85, 93], "heavyTurretPlots": [86]}
+  ],
+  "removePlots": {"connectors": [494, 512, 628], "fortifications": [94]},
+  "teams": 8,
+  "resources": [
+    {"kind": "power_open", "at": [-195, 181]},
+    {"kind": "power_open", "at": [313, -87], "facing": 180},
+    {"kind": "power_open", "at": [-115, 97]},
+    {"kind": "power_open", "at": [181, -283], "facing": 180},
+    {"kind": "power_open", "at": [-119, -131]},
+    {"kind": "power_open", "at": [377, -403], "facing": 180},
+    {"kind": "requisition", "at": [125, 73]},
+    {"kind": "requisition", "at": [413, -299], "facing": 180},
+    {"kind": "requisition", "at": [-87, -47]},
+    {"kind": "requisition", "at": [229, -191], "facing": 180},
+    {"kind": "requisition", "at": [217, 109]},
+    {"kind": "requisition", "at": [5, -431], "facing": 180},
+    {"kind": "requisition", "at": [-43, 93]},
+    {"kind": "requisition", "at": [493, -7], "facing": 180}
+  ]
+}

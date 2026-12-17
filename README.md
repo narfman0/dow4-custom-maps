@@ -1,7 +1,7 @@
 # DoW4 Custom Maps
 
 A BepInEx plugin for Warhammer 40,000: Dawn of War IV that adds custom skirmish maps, including maps with more
-than six players. It ships with six maps, each a bigger version of one of the game's own: four for eight players
+than six players. It ships with eight maps, each a bigger version of one of the game's own: six for eight players
 and two for six.
 
 Maps are described by small *recipe* files: a list of changes to a map that ships with the game. The plugin builds
@@ -13,7 +13,7 @@ game data, and nothing in the game folder is modified.
 
 ## What you get
 
-Six more maps in the skirmish map list:
+Eight more maps in the skirmish map list:
 
 | Map | Players | Default teams | Requisition / power (original) |
 |---|---|---|---|
@@ -21,6 +21,8 @@ Six more maps in the skirmish map list:
 | Scarred Land (8 players) | 6 → 8 | 4v4 | 18 / 11 (14 / 9) |
 | Shallow Crossing (8 players) | 6 → 8 | 4v4 | 10 / 8 (8 / 6) |
 | Wrecked Sprawl (8 players) | 4 → 8 | four teams of two | 22 / 17 (12 / 9) |
+| Cold Haven (8 players) | 4 → 8 | 4v4 | 16 / 8 (8 / 4) |
+| Badzones (8 players) | 4 → 8 | 4v4 | 16 / 13 (8 / 7) |
 | Cold Haven (6 players) | 4 → 6 | 3v3 | 12 / 6 (8 / 4) |
 | Badzones (6 players) | 4 → 6 | 3v3 | 12 / 9 (8 / 7) |
 
@@ -39,6 +41,7 @@ Six more maps in the skirmish map list:
 |---|---|
 | ![Labyrinth of Steel with eight bases](docs/labyrinth-8p.jpg) | ![Scarred Land with eight bases](docs/scarred-land-8p.jpg) |
 | ![Shallow Crossing with eight bases](docs/shallow-crossing-8p.jpg) | ![Wrecked Sprawl with eight bases](docs/wrecked-sprawl-8p.jpg) |
+| ![Cold Haven with eight bases](docs/cold-haven-8p.jpg) | ![Badzones with eight bases](docs/badzones-8p.jpg) |
 | ![Cold Haven with six bases](docs/cold-haven-6p.jpg) | ![Badzones with six bases](docs/badzones-6p.jpg) |
 
 Rings are headquarters as they spawned in a test match (the highest-numbered players are the new ones), yellow R
@@ -60,7 +63,7 @@ To remove the mod, delete `BepInEx/plugins/DoW4CustomMaps/`.
 
 Tested, in single-player skirmish against the AI:
 
-- All six maps load from the skirmish menu, and every player gets a base and plays. Each map was run at least
+- All eight maps load from the skirmish menu, and every player gets a base and plays. Each map was run at least
   once for about three minutes with the default teams.
 - The lobby shows a row per player, and an AI difficulty set on a row is the one the match starts with (checked on
   Labyrinth of Steel).
@@ -149,7 +152,7 @@ The plugin cannot be built on GitHub's servers, because compiling needs assembli
 | `tools/make_pack.py` | Reference implementation of the map builder, working on a local dump. |
 | `tools/buildcheck/` | Runs `MapBuilder.cs` outside the game and compares its output with `make_pack.py`'s. |
 | `tools/survey.py` | Ranks the game's maps by room for extra bases and proposes mirrored pairs of base sites. |
-| `tools/propose.py` | Drafts a whole recipe for a map: base sites, plots to remove, muster points, turret plots and resource points. Four of the shipped recipes started as its output. |
+| `tools/propose.py` | Drafts a whole recipe for a map: base sites, plots to remove, muster points, turret plots and resource points. Six of the shipped recipes started as its output. |
 | `tools/draw_map.py`, `tools/mapgeo.py` | Draw a map's walkable area and plots; measure clearance when choosing positions. |
 | `tools/autorun.sh` | Runs the game unattended on a Linux machine over ssh for testing. |
 | `tools/runcheck.py` | Summarises such a run against the recipe: bases, teams, what the new players built, resource points. |
