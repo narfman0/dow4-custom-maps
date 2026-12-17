@@ -133,8 +133,9 @@ Setting `Diagnostics = true` in `BepInEx/config/narfman0.dow4.custommaps.cfg` wr
 ## The game's own editor (experimental)
 
 The developers' in-game editor is still inside the retail game. `MapEditor/` is a second plugin,
-`DoW4MapEditor.dll`, that opens it with a hotkey and keeps it from writing to the game's files. It is not in the
-release zip: build it from source and copy it to `BepInEx/plugins/DoW4MapEditor/`.
+`DoW4MapEditor.dll`, that opens it with a hotkey and keeps it from writing to the game's files. It is a separate mod
+with its own zip (`tools/package.sh MapEditor`) and its own [README](MapEditor/README.md); it is not in the Custom
+Maps release zip.
 
 - **Open and close:** Ctrl+Shift+E during a single-player match (change `Hotkey` in
   `BepInEx/config/narfman0.dow4.mapeditor.cfg`; not F5 or F9, which are the game's quick save and quick load). The
