@@ -45,7 +45,7 @@ T(Path.Combine(exeDir, "BepInEx", "mapeditor", "x.json"), false, null);
 T(Path.Combine(root, "elsewhere", "Documents", "DawnOfWar4", "UserProfile.bytes"), false, null);
 T("/home/user/Documents/DawnOfWar4/Replays/r.json", false, null);
 var keys = me.GetType("DoW4MapEditor.Keys", true);
-foreach (var k in new[] { "F9", "Ctrl+F9", "ctrl + shift + Backquote", "f11" }) {
+foreach (var k in new[] { "Ctrl+Shift+E", "F8", "ctrl + shift + Backquote", "f11" }) {
     foreach (var f in keys.GetFields(BindingFlags.NonPublic | BindingFlags.Static)) if (f.FieldType == typeof(bool)) f.SetValue(null, false);
     keys.GetMethod("Parse", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { k });
     Console.WriteLine("key '" + k + "' -> " + keys.GetMethod("Describe", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null));

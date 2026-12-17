@@ -31,6 +31,8 @@ namespace DoW4AutoPlay
     ///                              and quit without playing
     ///     "seconds": 120,          how long to let the match run before quitting (0 = until told to quit)
     ///     "maxSeconds": 1800,      hard limit for the whole run; the game is closed when it is reached
+    ///     "untilFinished": true,   quit 25 s after the game decides the match (logged as "finished: ..."), if that
+    ///                              comes before "seconds" are up
     ///     "shotEvery": 20,         seconds between screenshots (0 = none)
     ///     "editor": 30,            that many seconds into the match, open the game's own scripting editor (needs the
     ///                              MapEditor plugin) and screenshot it (shots/editor_*.png);
@@ -94,6 +96,7 @@ namespace DoW4AutoPlay
 
                 Run.ViewsAt = r.TryGetProperty("viewsAt", out var va) ? va.GetDouble() : 20;
                 Run.EditorAt = r.TryGetProperty("editor", out var ed) ? ed.GetDouble() : -1;
+                Run.UntilFinished = r.TryGetProperty("untilFinished", out var uf) && uf.GetBoolean();
                 Run.EditorSave = r.TryGetProperty("editorSave", out var es) && es.GetBoolean();
                 Run.EditorClose = r.TryGetProperty("editorClose", out var ec) && ec.GetBoolean();
                 Run.ViewBack = r.TryGetProperty("viewBack", out var vb) ? (float)vb.GetDouble() : 26f;
@@ -155,6 +158,17 @@ namespace DoW4AutoPlay
                 Run.Note("could not hook BattleParticipantSystem: " + e.Message);
             }
 
+            try
+            {
+                var results = typeof(Assets.Code.Gameplay.GameResultService);
+                h.Patch(AccessTools.Method(results, "HandleGameFinished"), prefix: new HarmonyMethod(typeof(Run), nameof(Run.GameFinished)));
+                h.Patch(AccessTools.Method(results, "NavigateToResult"), prefix: new HarmonyMethod(typeof(Run), nameof(Run.ResultScreen)));
+            }
+            catch (Exception e)
+            {
+                Run.Note("could not hook GameResultService (the end of a match will not be noticed): " + e.Message);
+            }
+
             if (badRequest != null)
             {
                 Run.Note("REQUEST UNREADABLE (" + badRequest + "); the game will close once the menu is up");
@@ -181,7 +195,45 @@ namespace DoW4AutoPlay
     {
         internal static string Dir, Scenario;
         internal static double Seconds, MaxSeconds, ShotEvery, ViewsAt, EditorAt = -1;
-        internal static bool EditorSave, EditorClose;
+        internal static bool EditorSave, EditorClose, UntilFinished;
+        static double _finishedAt = -1;
+        static string _lastScreen;
+        static double _nextScreenCheck;
+
+        /// <summary>The game has decided the match for the local player (its result service is about to act).</summary>
+        public static void GameFinished(KingArt.BattleLib.Messages.Public.GameFinishedMessage __0)
+        {
+            try
+            {
+                var teams = "";
+                var ids = __0 == null ? null : __0.AffectedTeamIds;
+                for (var i = 0; ids != null && i < ids.Length; i++)
+                {
+                    teams += (i > 0 ? ", " : "") + (int)ids[i];
+                }
+
+                Note("finished: " + (__0 == null ? "(no message)" : __0.GameFinishedResult + ", " + __0.GameFinishedType + ", teams [" + teams + "]")
+                    + " at " + Math.Round(Now - _phaseStart) + " s of play");
+            }
+            catch (Exception e)
+            {
+                Note("finished (details unreadable: " + e.Message + ")");
+            }
+
+            if (_finishedAt < 0)
+            {
+                _finishedAt = Now;
+            }
+        }
+
+        public static void ResultScreen(string __0)
+        {
+            Note("result screen: " + __0);
+            if (_finishedAt < 0)
+            {
+                _finishedAt = Now;
+            }
+        }
 
         internal sealed class View
         {
@@ -1099,6 +1151,24 @@ namespace DoW4AutoPlay
 
                     StepViews(now);
                     StepEditor(now);
+                    if (now > _nextScreenCheck)
+                    {
+                        _nextScreenCheck = now + 2;
+                        var current = ScreenId();
+                        if (current != _lastScreen)
+                        {
+                            Note("screen: " + (_lastScreen ?? "(none)") + " -> " + current + " at " + Math.Round(now - _phaseStart) + " s of play");
+                            _lastScreen = current;
+                        }
+                    }
+
+                    if (UntilFinished && _finishedAt > 0 && now - _finishedAt > 25)
+                    {
+                        Shot("finished");
+                        Go(Phase.Quitting, "the match is over");
+                        break;
+                    }
+
                     if (Seconds > 0 && now - _phaseStart > Seconds)
                     {
                         Shot();

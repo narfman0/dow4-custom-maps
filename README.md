@@ -133,9 +133,9 @@ The developers' in-game editor is still inside the retail game. `MapEditor/` is 
 `DoW4MapEditor.dll`, that opens it with a hotkey and keeps it from writing to the game's files. It is not in the
 release zip: build it from source and copy it to `BepInEx/plugins/DoW4MapEditor/`.
 
-- **Open and close:** F9 during a single-player match (change `Hotkey` in
-  `BepInEx/config/narfman0.dow4.mapeditor.cfg`). The match ends when the editor opens; closing the editor reloads
-  the map.
+- **Open and close:** Ctrl+Shift+E during a single-player match (change `Hotkey` in
+  `BepInEx/config/narfman0.dow4.mapeditor.cfg`; not F5 or F9, which are the game's quick save and quick load). The
+  match ends when the editor opens; closing the editor reloads the map and starts it again.
 - **Saving:** the editor saves by writing into the game's config, and it does that by itself the moment it opens.
   The plugin answers those writes instead and keeps the files under `BepInEx/mapeditor/sessions/<start time>/`:
   `opened/` is the map as the editor found it, `saved/` is what a save wrote. For the rest of that run of the game,
@@ -186,6 +186,7 @@ The plugin cannot be built on GitHub's servers, because compiling needs assembli
 | `tools/propose.py` | Drafts a whole recipe for a map: base sites, plots to remove, muster points, turret plots and resource points. Six of the shipped recipes started as its output. |
 | `tools/draw_map.py`, `tools/mapgeo.py` | Draw a map's walkable area and plots; measure clearance when choosing positions. |
 | `tools/autorun.sh` | Runs the game unattended on a Linux machine over ssh for testing. |
+| `tools/batchrun.sh` | A queue of such runs for leaving overnight: whole matches, lobby checks, editor checks, draft recipes. |
 | `tools/runcheck.py` | Summarises such a run against the recipe: bases, teams, what the new players built, resource points. |
 
 The developer tools work on a dump of your own game data in `dumps/`, which is deliberately not in this repository.

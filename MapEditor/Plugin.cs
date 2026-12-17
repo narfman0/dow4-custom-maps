@@ -19,8 +19,9 @@ namespace DoW4MapEditor
     /// Opens the scripting editor the developers left in the game (their in-game mission and map editor), and keeps
     /// it from writing to the game's files.
     ///
-    /// A hotkey (F9 unless changed in BepInEx/config/narfman0.dow4.mapeditor.cfg) opens and closes the editor during a
-    /// single-player match, through the game's own toggle.
+    /// A hotkey (Ctrl+Shift+E unless changed in BepInEx/config/narfman0.dow4.mapeditor.cfg) opens and closes the editor
+    /// during a single-player match, through the game's own toggle. Not F5 or F9: those are the game's quick save and
+    /// quick load, and the game acts on them as well.
     ///
     /// The editor saves by writing into the game's config tree, and it does so by itself the moment it opens. From
     /// the first time the editor opens until the game quits, this plugin answers every write, delete and new folder
@@ -43,9 +44,10 @@ namespace DoW4MapEditor
         public override void Load()
         {
             L = Log;
-            Hotkey = Config.Bind("General", "Hotkey", "F9",
+            Hotkey = Config.Bind("General", "Hotkey", "Ctrl+Shift+E",
                 "Key that opens and closes the editor during a single-player match. Unity Input System key names "
-                + "(F1..F12, Backquote, Pause, ...), optionally with Ctrl+, Shift+ or Alt+ in front, for example Ctrl+F9.");
+                + "(A..Z, F1..F12, Backquote, Pause, ...), optionally with Ctrl+, Shift+ or Alt+ in front. The game still "
+                + "acts on the key itself, so avoid its own keys: F5 is quick save and F9 is quick load.");
             OpenAnyway = Config.Bind("General", "OpenAnyway", false,
                 "The game only opens its editor in a local match that is running. Set this to open it even when the "
                 + "game says no. Never use it in multiplayer.");
@@ -159,7 +161,7 @@ namespace DoW4MapEditor
     /// <summary>The hotkey.</summary>
     internal static class Keys
     {
-        static Key _key = Key.F9;
+        static Key _key = Key.E;
         static bool _ctrl, _shift, _alt;
         static int _frame = -1;
         static bool _noKeyboardNoted;
@@ -177,8 +179,16 @@ namespace DoW4MapEditor
 
             if (!Enum.TryParse(parts[parts.Length - 1].Trim(), true, out _key) || _key == Key.None)
             {
-                Plugin.L.LogWarning("Map editor: '" + text + "' is not a key name; using F9.");
-                _key = Key.F9;
+                Plugin.L.LogWarning("Map editor: '" + text + "' is not a key name; using Ctrl+Shift+E.");
+                _key = Key.E;
+                _ctrl = _shift = true;
+                _alt = false;
+            }
+
+            if (_key == Key.F5 || _key == Key.F9)
+            {
+                Plugin.L.LogWarning("Map editor: " + _key + " is also the game's quick " + (_key == Key.F5 ? "save" : "load")
+                    + "; the game will do that too when you press it. Pick another Hotkey.");
             }
         }
 
