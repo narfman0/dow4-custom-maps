@@ -3,7 +3,7 @@
 # Usage: DOW4_HOST=<ssh name> tools/batchrun.sh <log dir> <step> [<step> ...]
 #   match:<scenario id>:<run dir>:<max seconds of play>   AI on every slot; quits when the game decides the match
 #   lobby:<scenario id>:<run dir>:<seconds>               through the skirmish lobby, as a player would start it
-#   editor:<scenario id>:<run dir>                        open the game's editor, save, close (installs MapEditor)
+#   editor:<scenario id>:<run dir>                        open the game's editor, save, close (see WITH_EDITOR in autorun.sh)
 #   draft:<recipe json>:<run dir>:<seconds>               a recipe that is not in recipes/ yet, through the lobby
 # WAIT_UNTIL=HHMM  wait until then for the machine to answer before giving up (default: do not wait)
 # STOP_AFTER=HHMM  start no new run after this time of day (default 0615); times are read as "tonight"

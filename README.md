@@ -130,36 +130,16 @@ can dump from your own copy with the ScenarioDump plugin below.
 Setting `Diagnostics = true` in `BepInEx/config/narfman0.dow4.custommaps.cfg` writes every built map to
 `BepInEx/dumps/CustomMaps/built/` so you can see what a recipe produced.
 
-## The game's own editor (experimental)
+## Editing maps in the game's own editor
 
-The developers' in-game editor is still inside the retail game. `MapEditor/` is a second plugin,
-`DoW4MapEditor.dll`, that opens it with a hotkey and keeps it from writing to the game's files. It is a separate mod
-with its own zip (`tools/package.sh MapEditor`) and its own [README](MapEditor/README.md); it is not in the Custom
-Maps release zip.
+The developers' in-game editor is still inside the retail game. A separate mod,
+[DoW4 Map Editor](https://github.com/narfman0/dow4-map-editor), opens it with a hotkey and keeps what it saves out
+of the game's files, in `BepInEx/mapeditor/sessions/`.
 
-- **Open and close:** Ctrl+Shift+E during a single-player match (change `Hotkey` in
-  `BepInEx/config/narfman0.dow4.mapeditor.cfg`; not F5 or F9, which are the game's quick save and quick load). The
-  match ends when the editor opens; closing the editor reloads the map and starts it again.
-- **Saving:** the editor saves by writing into the game's config, and it does that by itself the moment it opens.
-  The plugin answers those writes instead and keeps the files under `BepInEx/mapeditor/sessions/<start time>/`:
-  `opened/` is the map as the editor found it, `saved/` is what a save wrote. For the rest of that run of the game,
-  the saved files are handed back when the game reads them, so closing the editor plays the edited map.
-- **Making a map of it:** `tools/editor_import.py <scenario id> --name MyMap` turns the newest save of that map
-  into `packs/<Biome>_<World>_Custom_MyMap_<N>P/`, which CustomMaps loads from its `maps/` folder. A pack holds game
-  data, so it is for your own use, not for sharing.
-- **Restart afterwards:** opening the editor changes the map held in memory. Restart the game before playing
-  multiplayer or anything that should use the unedited maps.
-- **Left behind:** the editor keeps its window layout in `imgui.ini` next to `DawnOfWar4.exe` and its settings in
-  the game's user-data folder. Both are safe to delete.
-
-State of testing, all from unattended runs (nobody has worked in the editor by hand yet):
-
-- On one of the game's own maps: the editor opens, what it writes on opening and on save is kept and not written,
-  closing reads the saved files back, and the match starts again.
-- On a CustomMaps map: it opens with the map's data and saves, and a saved change is what the game loads
-  afterwards. It then refuses to close, because its own check rejects the added players' colours and the map's base
-  blueprints; quit the game instead. The save is kept either way.
-- Not tested: whether the editor's controls respond to mouse and keyboard, and any edit made by hand.
+`tools/editor_import.py <scenario id> --name MyMap` turns the newest save of that map into
+`packs/<Biome>_<World>_Custom_MyMap_<N>P/`, which this plugin loads from its `maps/` folder
+(`BepInEx/plugins/DoW4CustomMaps/maps/<id>/`). A pack holds game data, so it is for your own use, not for sharing.
+The tool works on a dump of your own game data (see the developer tools below).
 
 ## Building from source
 
@@ -169,7 +149,6 @@ You need a .NET SDK (8 or newer) and a copy of the game's `BepInEx/core` and `Be
 ```sh
 tools/build.sh              # builds CustomMaps into build/CustomMaps/
 tools/package.sh            # builds and makes dist/DoW4CustomMaps-<version>.zip
-tools/build.sh MapEditor    # builds the editor plugin into build/MapEditor/
 ```
 
 The plugin cannot be built on GitHub's servers, because compiling needs assemblies generated from the game.
@@ -184,9 +163,7 @@ The plugin cannot be built on GitHub's servers, because compiling needs assembli
 | `ScenarioDump/` | Developer plugin: writes every scenario, battlefield and skirmish battle plan to JSON. |
 | `FileTrace/` | Developer plugin: logs which config files the game reads; used to find the base layouts. |
 | `AutoPlay/` | Developer plugin: starts a scenario and plays it AI against AI unattended, with screenshots and a log of every spawn. Inert unless a request file is present. |
-| `MapEditor/` | Plugin that opens the game's own editor and keeps its saves out of the game's files (see above). |
-| `tools/editor_import.py` | Turns what the editor saved into a map pack. |
-| `tools/editorcheck/` | Checks the MapEditor plugin's own logic outside the game. |
+| `tools/editor_import.py` | Turns what the game's editor saved (with the DoW4 Map Editor mod) into a map pack. |
 | `tools/install.sh` | Copies built plugins to the machine the game is on, over ssh. |
 | `tools/make_pack.py` | Reference implementation of the map builder, working on a local dump. |
 | `tools/buildcheck/` | Runs `MapBuilder.cs` outside the game and compares its output with `make_pack.py`'s. |
