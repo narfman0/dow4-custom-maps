@@ -40,7 +40,7 @@ for step in "$@"; do
   case $kind in
     match) extra='{"untilFinished": true}'; shot=300 ;;
     lobby) extra='{"mode": "lobby"}'; shot=60 ;;
-    editor) extra='{"editor": 30, "editorSave": true, "editorClose": true}'; secs=150; shot=0; editor=1 ;;
+    editor) extra='{"editor": 30, "editorEdit": true, "editorSave": true, "editorClose": true}'; secs=150; shot=0; editor=1 ;;
     draft)
       scenario=$(python3 -c 'import json,re,sys; print(json.loads("\n".join(re.sub(r"^\s*//.*$", "", l) for l in open(sys.argv[1]).read().splitlines()))["id"])' "$ROOT/$a")
       cleanup="$ROOT/recipes-dev/zz-draft-$scenario.json"; cp "$ROOT/$a" "$cleanup"
@@ -48,8 +48,10 @@ for step in "$@"; do
     *) say "unknown step $step"; continue ;;
   esac
   say "START $kind $scenario -> $b (up to $secs s of play)"
-  # Keep the screen from blanking or locking for the length of the run (it ends by itself).
-  $SSH "P=\$(pgrep -u \$USER -x steam | head -1); [ -n \"\$P\" ] && eval \$(tr '\\0' '\\n' < /proc/\$P/environ | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)=' | sed 's/^/export /') && (setsid nohup kde-inhibit --power --screenSaver sleep $((secs + 900)) >/dev/null 2>&1 &)" 2>/dev/null || true
+  # Wake the screen and keep it from blanking or locking for the length of the run (the hold ends by itself).
+  # With the screen off, Steam's own window stops responding and a launch waits until the screen comes back.
+  $SSH "P=\$(pgrep -u \$USER -x steam | head -1); [ -n \"\$P\" ] && eval \$(tr '\\0' '\\n' < /proc/\$P/environ | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)=' | sed 's/^/export /') && (setsid nohup kde-inhibit --power --screenSaver sleep $((secs + 900)) >/dev/null 2>&1 &) && kscreen-doctor --dpms on >/dev/null 2>&1" 2>/dev/null || true
+  sleep 5
   WITH_EDITOR=$editor EXTRA="$extra" "$ROOT/tools/autorun.sh" "$scenario" "$secs" "$out" "$shot" > "$LOGDIR/$(basename "$b").out" 2>&1
   code=$?
   [ -n "$cleanup" ] && rm -f "$cleanup"
@@ -58,11 +60,13 @@ for step in "$@"; do
     $SSH "pkill -f '[D]awnOfWar4\.exe'; sleep 20; pkill -9 -f '[D]awnOfWar4\.exe'" 2>/dev/null || true
     sleep 15
   fi
-  if [ ! -f "$out/autoplay.log" ]; then
-    say "END $b: autorun exit $code, no autoplay.log ($(tail -1 "$LOGDIR/$(basename "$b").out" | cut -c1-120))"
-    if grep -q 'Steam is not running\|game never started' "$LOGDIR/$(basename "$b").out"; then say "the game cannot be started; stopping the queue"; status=4; break; fi
-    continue
+  if grep -q 'Steam is not running\|game never started\|game is already running' "$LOGDIR/$(basename "$b").out"; then
+    say "END $b: the game did not start ($(grep -m1 'Steam is not running\|game never started\|game is already running' "$LOGDIR/$(basename "$b").out")); stopping the queue"
+    # A request left behind would take over the next launch, whoever starts it.
+    $SSH "rm -f ~/${DOW4_BEPINEX:-.local/share/Steam/steamapps/common/DawnOfWar4/DawnOfWar4/BepInEx}/autoplay/request.json" 2>/dev/null || true
+    status=4; break
   fi
+  if [ ! -f "$out/autoplay.log" ]; then say "END $b: autorun exit $code, no autoplay.log"; continue; fi
   say "END $b: autorun exit $code | $(grep -E 'finished:|phase Quitting' "$out/autoplay.log" | cut -c14-150 | tr '\n' '|')"
   sleep 20
 done

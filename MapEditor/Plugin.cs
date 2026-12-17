@@ -6,7 +6,10 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using KingArt.BattleLib.Config;
 using KingArt.BattleLib.Util;
 using KingArt.GameCore.Utils;
 using UnityEngine.InputSystem;
@@ -76,6 +79,10 @@ namespace DoW4MapEditor
             {
                 Patch(h, files, "Exists", null, nameof(Guard.ExistsAfter));
                 Patch(h, files, "ReadAllText", nameof(Guard.ReadText), null);
+                var loader = typeof(BattleSerializationUtil);
+                Patch(h, loader, "LoadScenarioConfig", nameof(Guard.LoadScenario), null);
+                Patch(h, loader, "LoadBattlefieldConfig", nameof(Guard.LoadBattlefield), null);
+                Patch(h, loader, "LoadBattlePlanConfig", nameof(Guard.LoadBattlePlan), null);
             }
 
             var ticking = false;
@@ -386,6 +393,13 @@ namespace DoW4MapEditor
         /// <summary>Kept text files by lower-case path below the game's data root ("config/scenarios/x.json").</summary>
         static readonly Dictionary<string, Kept> Files = new Dictionary<string, Kept>(StringComparer.Ordinal);
         static readonly HashSet<string> Deleted = new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>Paths already looked for in memory (see Materialize), found or not.</summary>
+        static readonly HashSet<string> Tried = new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>Lower-case ids of maps the game has no files for (maps another plugin built in memory).</summary>
+        static readonly HashSet<string> MemoryOnly = new HashSet<string>(StringComparer.Ordinal);
+        static bool _resolving;
         static string _installRoot, _bepInExRoot;
         static DateTime _activeSince = DateTime.MaxValue;
         static bool _wasActive;
@@ -678,6 +692,150 @@ namespace DoW4MapEditor
             }
         }
 
+        /// <summary>
+        /// The editor loads the map it opens from files. A map that another plugin built in memory (CustomMaps does
+        /// that) has none, and the editor would open an empty battle plan and then refuse to close. So when the game
+        /// asks for a scenario, battlefield or battle plan file that does not exist, but the game can load a config
+        /// of that name, that config is written out as text and handed over as the file.
+        /// </summary>
+        static bool Materialize(string path, string rel)
+        {
+            var key = rel.ToLowerInvariant();
+            if (_resolving || !key.EndsWith(".json", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var kind = 0;
+            var folders = new[] { "config/scenarios/", "config/battlefields/", "config/battleplans/" };
+            for (var i = 0; i < folders.Length; i++)
+            {
+                if (key.StartsWith(folders[i], StringComparison.Ordinal) && key.IndexOf('/', folders[i].Length) < 0)
+                {
+                    kind = i + 1;
+                }
+            }
+
+            if (kind == 0 || !Tried.Add(key))
+            {
+                return false;
+            }
+
+            _resolving = true;
+            try
+            {
+                if (FileUtil.Exists(path))
+                {
+                    return false; // the game has this file itself
+                }
+
+                var id = Path.GetFileNameWithoutExtension(rel);
+                Il2CppSystem.Object config = null;
+                string named = null;
+                if (kind == 1)
+                {
+                    var c = BattleSerializationUtil.LoadScenarioConfig(id, false, true);
+                    config = c;
+                    named = c == null ? null : c.Identifier;
+                }
+                else if (kind == 2)
+                {
+                    var c = BattleSerializationUtil.LoadBattlefieldConfig(id, false, true);
+                    config = c;
+                    named = c == null ? null : c.Identifier;
+                }
+                else
+                {
+                    var c = BattleSerializationUtil.LoadBattlePlanConfig(id);
+                    config = c;
+                    named = c == null ? null : c.Identifier;
+                }
+
+                if (config == null || named != id)
+                {
+                    return false;
+                }
+
+                var json = NJ.JsonConvert.SerializeObject(config, NJ.Formatting.Indented, BattleSerializationUtil.SerializerSettings);
+                Files[key] = new Kept { Text = json, Snapshot = true, OnlyCopy = true };
+                MemoryOnly.Add(id.ToLowerInvariant());
+                Store.Log("the game has no file " + rel + "; made one from the map in memory (" + json.Length + " chars)");
+                return true;
+            }
+            catch (Exception e)
+            {
+                Store.LogFew("materialize", rel + ": " + e.Message, 10);
+                return false;
+            }
+            finally
+            {
+                _resolving = false;
+            }
+        }
+
+        /// <summary>
+        /// For a map that exists only in memory, the plugin that built it answers these loads itself, with the map as
+        /// it built it. Once the editor has written that map, its version is the newer one.
+        /// </summary>
+        static bool Written<T>(string folder, string id, out T config) where T : Il2CppObjectBase
+        {
+            config = null;
+            if (!Armed || _resolving || string.IsNullOrEmpty(id) || !MemoryOnly.Contains(id.ToLowerInvariant())
+                || !Files.TryGetValue(folder + id.ToLowerInvariant() + ".json", out var kept) || kept.Snapshot)
+            {
+                return false;
+            }
+
+            try
+            {
+                var loaded = NJ.JsonConvert.DeserializeObject(kept.Text, Il2CppType.Of<T>(), BattleSerializationUtil.SerializerSettings);
+                config = loaded == null ? null : loaded.Cast<T>();
+                Store.LogFew("load", "the game loaded " + folder + id + " and got the editor's version", 40);
+                return config != null;
+            }
+            catch (Exception e)
+            {
+                Store.LogFew("load-error", folder + id + ": " + e.Message, 10);
+                return false;
+            }
+        }
+
+        [HarmonyPriority(Priority.First)]
+        public static bool LoadScenario(string __0, ref ScenarioConfig __result)
+        {
+            if (!Written("config/scenarios/", __0, out ScenarioConfig config))
+            {
+                return true;
+            }
+
+            __result = config;
+            return false;
+        }
+
+        [HarmonyPriority(Priority.First)]
+        public static bool LoadBattlefield(string __0, ref BattlefieldConfig __result)
+        {
+            if (!Written("config/battlefields/", __0, out BattlefieldConfig config))
+            {
+                return true;
+            }
+
+            __result = config;
+            return false;
+        }
+
+        [HarmonyPriority(Priority.First)]
+        public static bool LoadBattlePlan(string __0, ref BattlePlanConfig __result)
+        {
+            if (!Written("config/battleplans/", __0, out BattlePlanConfig config))
+            {
+                return true;
+            }
+
+            __result = config;
+            return false;
+        }
+
         // Other plugins hook the same two methods (CustomMaps adds files of its own); the editor's version of a file
         // is the newer one, so these answer last (Exists) and first (ReadAllText).
         [HarmonyPriority(Priority.Last)]
@@ -697,12 +855,22 @@ namespace DoW4MapEditor
             {
                 __result = false;
             }
+            else if (!__result && Materialize(__0, rel))
+            {
+                __result = true;
+            }
         }
 
         [HarmonyPriority(Priority.First)]
         public static bool ReadText(string __0, ref string __result)
         {
-            if (!Armed || !IsGameData(__0, out var rel) || !Files.TryGetValue(rel.ToLowerInvariant(), out var kept))
+            if (!Armed || !IsGameData(__0, out var rel))
+            {
+                return true;
+            }
+
+            var key = rel.ToLowerInvariant();
+            if (!Files.TryGetValue(key, out var kept) && (!Materialize(__0, rel) || !Files.TryGetValue(key, out kept)))
             {
                 return true;
             }

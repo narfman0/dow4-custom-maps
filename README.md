@@ -64,7 +64,9 @@ To remove the mod, delete `BepInEx/plugins/DoW4CustomMaps/`.
 Tested, in single-player skirmish against the AI:
 
 - All eight maps load from the skirmish menu, and every player gets a base and plays. Each map was run at least
-  once for about three minutes with the default teams.
+  once for about three minutes with the default teams, and all eight were run again on the released build.
+- Labyrinth of Steel was left running for 30 minutes with the AI on every player: no crash, and all eight were
+  still building and producing units at the end.
 - The lobby shows a row per player, and an AI difficulty set on a row is the one the match starts with (checked on
   Labyrinth of Steel).
 - Rows 7 and 8 work with the mouse (faction, team and AI difficulty). The list has to be scrolled to reach row 8.
@@ -72,7 +74,8 @@ Tested, in single-player skirmish against the AI:
 
 Not tested:
 
-- **A match played to the end.** Test matches were stopped after a few minutes.
+- **A match played to the end.** The 30-minute match had no winner yet; the other test matches were stopped after
+  a few minutes.
 - **Multiplayer.** The game is lockstep peer-to-peer, so every player would need the identical mod and recipes.
   Nothing here has been tried online. Do not take a modded game into ranked or public matches: turn BepInEx off
   first (`enabled = false` in `doorstop_config.ini`).
@@ -148,10 +151,14 @@ release zip: build it from source and copy it to `BepInEx/plugins/DoW4MapEditor/
 - **Left behind:** the editor keeps its window layout in `imgui.ini` next to `DawnOfWar4.exe` and its settings in
   the game's user-data folder. Both are safe to delete.
 
-State of testing: the editor has been seen to open and draw in the retail build. The plugin itself has only been
-checked outside the game (`tools/editorcheck`: which paths it guards, what it keeps and what it hands back). Not yet
-tested in the game: the hotkey, the write hooks, whether the editor's controls respond, saving, closing, and
-editing a custom map rather than one of the game's own.
+State of testing, all from unattended runs (nobody has worked in the editor by hand yet):
+
+- On one of the game's own maps: the editor opens, what it writes on opening and on save is kept and not written,
+  closing reads the saved files back, and the match starts again.
+- On a CustomMaps map: it opens with the map's data and saves, and a saved change is what the game loads
+  afterwards. It then refuses to close, because its own check rejects the added players' colours and the map's base
+  blueprints; quit the game instead. The save is kept either way.
+- Not tested: whether the editor's controls respond to mouse and keyboard, and any edit made by hand.
 
 ## Building from source
 

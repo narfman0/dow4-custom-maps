@@ -36,7 +36,8 @@ namespace DoW4AutoPlay
     ///     "shotEvery": 20,         seconds between screenshots (0 = none)
     ///     "editor": 30,            that many seconds into the match, open the game's own scripting editor (needs the
     ///                              MapEditor plugin) and screenshot it (shots/editor_*.png);
-    ///     "editorSave": true,      20 s later make it save everything;
+    ///     "editorEdit": true,      20 s later change one value (the scenario's ShowOrder, +7), to follow it through;
+    ///     "editorSave": true,      then make it save everything;
     ///     "editorClose": true,     30 s after opening close it again (the map reloads; allow 60 s in all)
     ///     "views": [[x, y, "name", yaw]],  map positions to screenshot (shots/view_name.png); yaw in degrees is
     ///                              optional (0 looks north, 180 south; the camera cannot reach the map edge it
@@ -99,6 +100,7 @@ namespace DoW4AutoPlay
                 Run.UntilFinished = r.TryGetProperty("untilFinished", out var uf) && uf.GetBoolean();
                 Run.EditorSave = r.TryGetProperty("editorSave", out var es) && es.GetBoolean();
                 Run.EditorClose = r.TryGetProperty("editorClose", out var ec) && ec.GetBoolean();
+                Run.EditorEdit = r.TryGetProperty("editorEdit", out var ee) && ee.GetBoolean();
                 Run.ViewBack = r.TryGetProperty("viewBack", out var vb) ? (float)vb.GetDouble() : 26f;
                 if (r.TryGetProperty("views", out var views))
                 {
@@ -195,7 +197,7 @@ namespace DoW4AutoPlay
     {
         internal static string Dir, Scenario;
         internal static double Seconds, MaxSeconds, ShotEvery, ViewsAt, EditorAt = -1;
-        internal static bool EditorSave, EditorClose, UntilFinished;
+        internal static bool EditorSave, EditorClose, EditorEdit, UntilFinished;
         static double _finishedAt = -1;
         static string _lastScreen;
         static double _nextScreenCheck;
@@ -769,6 +771,15 @@ namespace DoW4AutoPlay
                     Note("editor: 20 s after the toggle, IsActive " + KingArt.ScriptingEditor.ScriptingEditor.IsActive
                         + ", unsaved changes " + (saves == null ? "?" : saves.UnsavedChangesAmount().ToString()));
                     Shot("editor_20s");
+                    if (EditorEdit)
+                    {
+                        // A change that is easy to find again: the map's place in the menu order.
+                        var edited = KingArt.ScriptingEditor.ScriptingEditor.ScenarioConfig;
+                        var before = edited.ShowOrder;
+                        edited.ShowOrder = before + 7;
+                        Note("editor: changed the scenario's ShowOrder from " + before + " to " + edited.ShowOrder);
+                    }
+
                     if (EditorSave && saves != null)
                     {
                         saves.SaveAll();
@@ -791,6 +802,11 @@ namespace DoW4AutoPlay
                 {
                     _editorStep = 5;
                     Note("editor: 25 s after closing, IsActive " + KingArt.ScriptingEditor.ScriptingEditor.IsActive);
+                    if (EditorEdit)
+                    {
+                        var reloaded = KingArt.BattleLib.Util.BattleSerializationUtil.LoadScenarioConfig(Scenario, false, true);
+                        Note("editor: the scenario the game now loads has ShowOrder " + (reloaded == null ? "(none)" : reloaded.ShowOrder.ToString()));
+                    }
                     Shot("editor_closed");
                 }
             }

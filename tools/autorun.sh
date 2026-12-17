@@ -32,7 +32,7 @@ request = {"scenario": sys.argv[1], "seconds": float(sys.argv[2]), "maxSeconds":
 request.update(json.loads(sys.argv[5] or "{}"))
 print(json.dumps(request))
 PY
-$SSH "mkdir -p ~/$G/autoplay && rm -f ~/$G/autoplay/status.json"
+$SSH "mkdir -p ~/$G/autoplay && rm -f ~/$G/autoplay/status.json ~/$G/autoplay/autoplay.log ~/$G/autoplay/spawns.tsv && rm -rf ~/$G/autoplay/shots"
 scp -q -o BatchMode=yes "$REQ" "$HOST:$G/autoplay/request.json"; rm -f "$REQ"
 $SSH "P=\$(pgrep -u \$USER -x steam | head -1); [ -n \"\$P\" ] || { echo 'Steam is not running'; exit 1; }
 eval \$(tr '\0' '\n' < /proc/\$P/environ | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|XAUTHORITY)=' | sed 's/^/export /')
@@ -44,7 +44,7 @@ for i in $(seq 1 $(( (LIMIT + 300) / 10 ))); do
   running=$($SSH "ps -eo args | grep -cE '[D]awnOfWar4\.exe' || true")
   if [ "$running" != "0" ]; then seen=1; fi
   if [ "$seen" = 1 ] && [ "$running" = "0" ]; then break; fi
-  if [ "$seen" = 0 ] && [ "$i" -gt 30 ]; then echo "game never started"; break; fi
+  if [ "$seen" = 0 ] && [ "$i" -gt 30 ]; then echo "game never started"; $SSH "rm -f ~/$G/autoplay/request.json"; break; fi
   if [ $((i % 6)) = 0 ]; then $SSH "cat ~/$G/autoplay/status.json 2>/dev/null" || true; echo; fi
 done
 mkdir -p "$OUT"
