@@ -4,7 +4,8 @@
 # to quit, fetch logs and screenshots.
 # Usage: DOW4_HOST=<ssh name> autorun.sh <scenario id> <seconds to play> <output dir> [seconds between screenshots]
 # EXTRA='{"mode": "lobby", "views": [[x, y, "name"]], "viewsAt": 60}' adds request fields (a JSON object; see
-# AutoPlay/Plugin.cs). DOW4_BEPINEX overrides the BepInEx folder (relative to the home directory on that machine).
+# AutoPlay/Plugin.cs). WITH_EDITOR=1 installs the MapEditor plugin too. DOW4_BEPINEX overrides the BepInEx folder
+# (relative to the home directory on that machine).
 set -euo pipefail
 SCENARIO=$1; SECONDS_TO_PLAY=$2; OUT=$3; SHOT=${4:-30}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,7 +21,9 @@ if [ "${SYNC_PACKS:-0}" = 1 ]; then cp -r "$ROOT"/packs/. "$STAGE/maps/"; fi
 rsync -a --delete -e 'ssh -o BatchMode=yes' "$STAGE/recipes/" "$HOST:$G/plugins/DoW4CustomMaps/recipes/"
 rsync -a --delete -e 'ssh -o BatchMode=yes' "$STAGE/maps/" "$HOST:$G/plugins/DoW4CustomMaps/maps/"
 rm -rf "$STAGE"
-for pl in CustomMaps AutoPlay; do f="$ROOT/build/$pl/DoW4$pl.dll"; if [ -f "$f" ]; then $SSH "mkdir -p ~/$G/plugins/DoW4$pl"; scp -q -o BatchMode=yes "$f" "$HOST:$G/plugins/DoW4$pl/"; fi; done
+# WITH_EDITOR=1 also installs the MapEditor plugin (needed for the "editor" request fields).
+PLUGINS="CustomMaps AutoPlay"; if [ "${WITH_EDITOR:-0}" = 1 ]; then PLUGINS="$PLUGINS MapEditor"; fi
+for pl in $PLUGINS; do f="$ROOT/build/$pl/DoW4$pl.dll"; if [ -f "$f" ]; then $SSH "mkdir -p ~/$G/plugins/DoW4$pl"; scp -q -o BatchMode=yes "$f" "$HOST:$G/plugins/DoW4$pl/"; fi; done
 LIMIT=$((SECONDS_TO_PLAY + 600))
 REQ=$(mktemp)
 python3 - "$SCENARIO" "$SECONDS_TO_PLAY" "$LIMIT" "$SHOT" "${EXTRA:-}" > "$REQ" <<'PY'
@@ -45,7 +48,7 @@ for i in $(seq 1 $(( (LIMIT + 300) / 10 ))); do
   if [ $((i % 6)) = 0 ]; then $SSH "cat ~/$G/autoplay/status.json 2>/dev/null" || true; echo; fi
 done
 mkdir -p "$OUT"
-$SSH "cp ~/.local/share/Steam/steamapps/compatdata/2272360/pfx/drive_c/users/steamuser/AppData/LocalLow/KingArt\ GmbH/DawnOfWar4/Player.log ~/$G/autoplay/Player.log; cp ~/$G/dumps/CustomMaps/custommaps.log ~/$G/autoplay/ 2>/dev/null; rm -rf ~/$G/autoplay/built; cp -r ~/$G/dumps/CustomMaps/built ~/$G/autoplay/ 2>/dev/null; cp ~/$G/LogOutput.log ~/$G/autoplay/ 2>/dev/null" || true
+$SSH "cp ~/.local/share/Steam/steamapps/compatdata/2272360/pfx/drive_c/users/steamuser/AppData/LocalLow/KingArt\ GmbH/DawnOfWar4/Player.log ~/$G/autoplay/Player.log; cp ~/$G/dumps/CustomMaps/custommaps.log ~/$G/autoplay/ 2>/dev/null; rm -rf ~/$G/autoplay/built; cp -r ~/$G/dumps/CustomMaps/built ~/$G/autoplay/ 2>/dev/null; cp ~/$G/LogOutput.log ~/$G/autoplay/ 2>/dev/null; rm -rf ~/$G/autoplay/mapeditor; if [ -f ~/$G/mapeditor/mapeditor.log ]; then mkdir -p ~/$G/autoplay/mapeditor; cp ~/$G/mapeditor/mapeditor.log ~/$G/autoplay/mapeditor/; L=\$(ls -d ~/$G/mapeditor/sessions/*/ 2>/dev/null | tail -1); [ -n \"\$L\" ] && cp -r \"\$L\" ~/$G/autoplay/mapeditor/; fi" || true
 rsync -a --delete -e 'ssh -o BatchMode=yes' "$HOST:$G/autoplay/" "$OUT/"
 echo "--- autoplay.log"; cut -c1-300 "$OUT/autoplay.log"
 echo "--- results in $OUT"; ls "$OUT" "$OUT/shots" | tr '\n' ' '

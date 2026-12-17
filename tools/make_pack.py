@@ -46,15 +46,16 @@ def player_slots(scenario):
             if s["BattleSlotId"] >= 1}
 
 
-def clone_base_templates(battleplan, new_id, edit):
+def clone_base_templates(battleplan, new_id, edit, read=None):
     """Give the plan its own copies of the base templates it uses (they hold the base plots: HQ, fortifications,
-    building sites). `edit(template)` changes each copy. Returns {file name: template} for the pack's config folder."""
+    building sites). `edit(template)` changes each copy. Returns {file name: template} for the pack's config folder.
+    `read(identifier)` fetches a template from somewhere other than the dump."""
     out = {}
     renamed = {}
     for entry in battleplan["Data"]["BattleSlotBaseTemplates"]:
         old = entry["TemplateIdentifier"]
         if old not in renamed:
-            template = json.loads((DUMP / "basetemplates" / f"{old}.json").read_text())
+            template = read(old) if read else json.loads((DUMP / "basetemplates" / f"{old}.json").read_text())
             renamed[old] = f"{new_id}_BP_Template_{len(renamed) + 1:02d}"
             template["Identifier"] = renamed[old]
             template["BattlefieldIdentifier"] = new_id

@@ -32,8 +32,10 @@ namespace DoW4AutoPlay
     ///     "seconds": 120,          how long to let the match run before quitting (0 = until told to quit)
     ///     "maxSeconds": 1800,      hard limit for the whole run; the game is closed when it is reached
     ///     "shotEvery": 20,         seconds between screenshots (0 = none)
-    ///     "editor": 30,            research: that many seconds into the match, try to open the game's own scripting
-    ///                              editor and screenshot the result (shots/editor_*.png)
+    ///     "editor": 30,            that many seconds into the match, open the game's own scripting editor (needs the
+    ///                              MapEditor plugin) and screenshot it (shots/editor_*.png);
+    ///     "editorSave": true,      20 s later make it save everything;
+    ///     "editorClose": true,     30 s after opening close it again (the map reloads; allow 60 s in all)
     ///     "views": [[x, y, "name", yaw]],  map positions to screenshot (shots/view_name.png); yaw in degrees is
     ///                              optional (0 looks north, 180 south; the camera cannot reach the map edge it
     ///                              is looking away from, so look south at southern spots)
@@ -92,6 +94,8 @@ namespace DoW4AutoPlay
 
                 Run.ViewsAt = r.TryGetProperty("viewsAt", out var va) ? va.GetDouble() : 20;
                 Run.EditorAt = r.TryGetProperty("editor", out var ed) ? ed.GetDouble() : -1;
+                Run.EditorSave = r.TryGetProperty("editorSave", out var es) && es.GetBoolean();
+                Run.EditorClose = r.TryGetProperty("editorClose", out var ec) && ec.GetBoolean();
                 Run.ViewBack = r.TryGetProperty("viewBack", out var vb) ? (float)vb.GetDouble() : 26f;
                 if (r.TryGetProperty("views", out var views))
                 {
@@ -177,6 +181,7 @@ namespace DoW4AutoPlay
     {
         internal static string Dir, Scenario;
         internal static double Seconds, MaxSeconds, ShotEvery, ViewsAt, EditorAt = -1;
+        internal static bool EditorSave, EditorClose;
 
         internal sealed class View
         {
@@ -663,12 +668,14 @@ namespace DoW4AutoPlay
         static int _editorStep;
 
         /// <summary>
-        /// Research probe ("editor": seconds into the match): is the game's own scripting editor there, and does it open?
-        /// Only looks and screenshots; nothing is saved.
+        /// Test of the game's own scripting editor ("editor": seconds into the match). Opens it through the game's
+        /// toggle (what the MapEditor plugin's hotkey does), screenshots it, optionally saves ("editorSave": true) and
+        /// closes it again ("editorClose": true), which reloads the map. Needs the MapEditor plugin: without it the
+        /// editor would write to the game's files as soon as it opens.
         /// </summary>
         static void StepEditor(double now)
         {
-            if (EditorAt < 0 || _editorStep > 3)
+            if (EditorAt < 0 || _editorStep > 4)
             {
                 return;
             }
@@ -679,9 +686,15 @@ namespace DoW4AutoPlay
                 if (_editorStep == 0 && t > 0)
                 {
                     _editorStep = 1;
+                    if (!BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.ContainsKey("narfman0.dow4.mapeditor"))
+                    {
+                        _editorStep = 99;
+                        Note("editor: skipped, the MapEditor plugin is not installed (it keeps the editor from writing game files)");
+                        return;
+                    }
+
                     var editor = KingArt.ScriptingEditor.ScriptingEditor.Instance;
-                    Note("editor: instance " + (editor == null ? "missing" : "present on '" + editor.gameObject.name + "', object active "
-                         + editor.gameObject.activeInHierarchy + ", enabled " + editor.enabled) + "; IsActive " + KingArt.ScriptingEditor.ScriptingEditor.IsActive);
+                    Note("editor: instance " + (editor == null ? "missing" : "present") + "; IsActive " + KingArt.ScriptingEditor.ScriptingEditor.IsActive);
                     if (editor == null)
                     {
                         _editorStep = 99;
@@ -689,26 +702,50 @@ namespace DoW4AutoPlay
                     }
 
                     Shot("editor_before");
-                    editor.Open(KingArt.ScriptingEditor.ScriptingEditorTarget.Default);
-                    Note("editor: Open(Default) returned");
+                    Note("editor: the game's toggle returned " + editor.ToggleScriptingEditor(true, false));
                 }
                 else if (_editorStep == 1 && t > 8)
                 {
                     _editorStep = 2;
-                    Note("editor: 8 s after Open, IsActive " + KingArt.ScriptingEditor.ScriptingEditor.IsActive);
+                    Note("editor: 8 s after the toggle, IsActive " + KingArt.ScriptingEditor.ScriptingEditor.IsActive);
                     Shot("editor_08s");
                 }
                 else if (_editorStep == 2 && t > 20)
                 {
                     _editorStep = 3;
-                    Note("editor: 20 s after Open, IsActive " + KingArt.ScriptingEditor.ScriptingEditor.IsActive);
+                    var saves = KingArt.ScriptingEditor.ScriptingEditor.SaveSystem;
+                    Note("editor: 20 s after the toggle, IsActive " + KingArt.ScriptingEditor.ScriptingEditor.IsActive
+                        + ", unsaved changes " + (saves == null ? "?" : saves.UnsavedChangesAmount().ToString()));
                     Shot("editor_20s");
+                    if (EditorSave && saves != null)
+                    {
+                        saves.SaveAll();
+                        Note("editor: SaveAll returned");
+                    }
+                }
+                else if (_editorStep == 3 && t > 30)
+                {
+                    _editorStep = 4;
+                    if (!EditorClose)
+                    {
+                        _editorStep = 99;
+                        return;
+                    }
+
+                    var editor = KingArt.ScriptingEditor.ScriptingEditor.Instance;
+                    Note("editor: closing, the game's toggle returned " + editor.ToggleScriptingEditor(true, false));
+                }
+                else if (_editorStep == 4 && t > 55)
+                {
+                    _editorStep = 5;
+                    Note("editor: 25 s after closing, IsActive " + KingArt.ScriptingEditor.ScriptingEditor.IsActive);
+                    Shot("editor_closed");
                 }
             }
             catch (Exception e)
             {
                 _editorStep = 99;
-                Note("editor probe failed: " + e);
+                Note("editor test failed: " + e);
             }
         }
 

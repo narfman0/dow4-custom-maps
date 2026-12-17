@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks the MapEditor plugin's own logic outside the game: which paths count as game data, where writes are
+       kept and what is handed back on a read. Run tools/build.sh MapEditor first, then run this project with the
+       repo root as its one argument (see the README). It cannot check the hooks themselves or the editor; those
+       need the game. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+</Project>
