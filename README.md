@@ -59,6 +59,19 @@ On Linux/Proton the BepInEx pack needs the Steam launch option `WINEDLLOVERRIDES
 
 To remove the mod, delete `BepInEx/plugins/DoW4CustomMaps/`.
 
+## Settings
+
+Settings are in `BepInEx/config/narfman0.dow4.custommaps.cfg`, in the section `[Lobby]`. Both are on by default.
+
+- `FixLobbyRows`. Keeps the lobby rows past the sixth between refreshes instead of rebuilding them. Without it the
+  game throws rows 7 and 8 away and builds new ones at every refresh, so they flicker and a dropdown left open on
+  them closes. On a map with more than six slots it also adds two blank rows at the end of the list, so the last
+  rows can be scrolled up far enough for their menus to fit on screen. Turn it off to get the old behaviour back.
+- `FixLobbyMenus`. Keeps the players panel open while a slot menu or dropdown on a map with more than six slots is
+  open, the AI player's menu (the one with the difficulties and Remove AI) as well. The menus of rows 7 and 8 open
+  below the panel, and the game closes every menu as soon as the mouse leaves the panel, so without this row 8 could
+  not be filled. Turn it off to get the old behaviour back.
+
 ## What is and is not tested
 
 Tested, in single-player skirmish against the AI:
@@ -149,6 +162,7 @@ You need a .NET SDK (8 or newer) and a copy of the game's `BepInEx/core` and `Be
 ```sh
 tools/build.sh              # builds CustomMaps into build/CustomMaps/
 tools/package.sh            # builds and makes dist/DoW4CustomMaps-<version>.zip
+dotnet test tests/LobbyRows.Tests   # unit tests for the lobby row logic (no game files needed)
 ```
 
 The plugin cannot be built on GitHub's servers, because compiling needs assemblies generated from the game.
@@ -158,6 +172,7 @@ The plugin cannot be built on GitHub's servers, because compiling needs assembli
 | Path | What it is |
 |---|---|
 | `CustomMaps/` | The plugin. `MapBuilder.cs` applies recipes and uses no game types, so it runs outside the game too. |
+| `tests/LobbyRows.Tests/` | Unit tests for the lobby row logic in `CustomMaps/LobbyRows.cs`; run with `dotnet test`, no game files needed. |
 | `recipes/` | Recipes that go into the release. |
 | `recipes-dev/` | Test recipes (a 6-player Labyrinth with the two sides swapped). |
 | `ScenarioDump/` | Developer plugin: writes every scenario, battlefield and skirmish battle plan to JSON. |
