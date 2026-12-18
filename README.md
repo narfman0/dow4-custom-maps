@@ -89,15 +89,16 @@ Not tested:
 
 - **A match played to the end.** The 30-minute match had no winner yet; the other test matches were stopped after
   a few minutes.
-- **Multiplayer.** The game is lockstep peer-to-peer, so every player would need the identical mod and recipes.
-  Nothing here has been tried online. Do not take a modded game into ranked or public matches: turn BepInEx off
-  first (`enabled = false` in `doorstop_config.ini`).
+- **Multiplayer**, beyond one report. The game is lockstep peer-to-peer, so every player needs the identical mod
+  and recipes. A contributor used the private lobby with 2 players and 6 AI on an 8-player map (host on Windows 11)
+  while writing the lobby fixes; nothing else has been tried online. Do not take a modded game into ranked or public
+  matches: turn BepInEx off first (`enabled = false` in `doorstop_config.ini`).
 - **Domination and Dropzone** on these maps.
 - **Team setups other than the default** (the maps offer a team per player, but only the defaults were played).
 - **How the new bases look on the ground.** Positions were chosen from map data (open ground, distance from walls
   and props) and checked by where things spawned, not by eye. Some new bases sit close to an existing power node.
-- **Windows.** The game runs the same Windows build under Proton, so it should behave the same, but it has only
-  been run on Linux.
+- **Windows**, beyond the multiplayer report above. The game runs the same Windows build under Proton, so it should
+  behave the same, but our own tests were all on Linux.
 - **Other game versions.** After a game update the plugin logs a warning if the source map changed, and skips a
   map whose recipe no longer fits. Look in `BepInEx/LogOutput.log` for lines from `DoW4 Custom Maps`.
 

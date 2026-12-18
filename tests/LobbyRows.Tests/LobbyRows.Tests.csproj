@@ -3,6 +3,8 @@
        so the game's assemblies are not needed. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <!-- Run on whatever newer runtime is installed when .NET 8 is not. -->
+    <RollForward>Major</RollForward>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

@@ -8,7 +8,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>DoW4CustomMaps</AssemblyName>
     <RootNamespace>DoW4CustomMaps</RootNamespace>
-    <Version>0.4.0</Version>
+    <Version>0.4.1</Version>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <NoWarn>$(NoWarn);CS0436;MSB3277;MSB3243</NoWarn>
