@@ -38,6 +38,8 @@ namespace DoW4CustomMaps
         internal static ManualLogSource L;
         internal static ConfigEntry<bool> LocalizeHook;
         internal static ConfigEntry<bool> Diagnostics;
+        internal static ConfigEntry<bool> FixLobbyRows;
+        internal static ConfigEntry<bool> FixLobbyMenus;
 
         public override void Load()
         {
@@ -46,6 +48,10 @@ namespace DoW4CustomMaps
                 "Give custom maps their title and description by answering the game's text lookups for them.");
             Diagnostics = Config.Bind("General", "Diagnostics", false,
                 "Write every built map to BepInEx/dumps/CustomMaps (for recipe authors; the files hold game data).");
+            FixLobbyRows = Config.Bind("Lobby", "FixLobbyRows", true,
+                "Keep lobby rows beyond the sixth between refreshes instead of rebuilding them (stops rows 7 and 8 flickering). Turn off for the old behaviour.");
+            FixLobbyMenus = Config.Bind("Lobby", "FixLobbyMenus", true,
+                "Keep the players panel open while a slot menu or dropdown on a map with more than six slots is open, so menus that open below the panel (row 8) can be clicked. Turn off for the old behaviour.");
             Diag.Dir = Path.Combine(Paths.BepInExRootPath, "dumps", "CustomMaps");
             Directory.CreateDirectory(Diag.Dir);
             File.WriteAllText(Diag.LogPath, "");
@@ -86,7 +92,10 @@ namespace DoW4CustomMaps
             Patch(h, typeof(KingArt.Application.LoadingManager), "HasKeyArtwork", nameof(Hooks.KeyArtPrefix), null);
 
             // The skirmish lobby draws 6 rows whatever the map; give maps with more slots a row for each.
-            Patch(h, typeof(KingArt.UI.ViewModels.PartyLobbyViewModel), "RefreshPlayerSlots", null, nameof(Hooks.LobbyRowsPostfix));
+            // The prefix keeps those rows across refreshes.
+            Patch(h, typeof(KingArt.UI.ViewModels.PartyLobbyViewModel), "RefreshPlayerSlots", nameof(Hooks.LobbyRowsPrefix), nameof(Hooks.LobbyRowsPostfix));
+            // Keep the players panel open while a row menu is open; rows 7+ open their menus below it.
+            Patch(h, typeof(KingArt.UI.ViewModels.PartyLobbyViewModel), "IsChangingPlayerColor", null, nameof(Hooks.KeepMenusOpenPostfix));
 
             if (Maps.Files.Count > 0)
             {
@@ -641,6 +650,151 @@ namespace DoW4CustomMaps
         public static void KeyArtPrefix(ref string scenarioKeyArtworkIdentifier)
         {
             scenarioKeyArtworkIdentifier = Maps.ArtKey(scenarioKeyArtworkIdentifier);
+        }
+
+        /// <summary>Last state logged by <see cref="KeepMenusOpenPostfix"/>.</summary>
+        static bool MenusKeptOpen;
+
+        /// <summary>
+        /// The game closes every lobby menu when the mouse leaves the players panel, unless IsChangingPlayerColor
+        /// says a colour picker is open. Rows 7+ open their menus below the panel, so on lobbies with more than six
+        /// rows this also answers true while any row menu or dropdown is open. The game asks every frame while the
+        /// mouse is outside the panel.
+        /// </summary>
+        public static void KeepMenusOpenPostfix(KingArt.UI.ViewModels.PartyLobbyViewModel __instance, ref bool __result)
+        {
+            try
+            {
+                if (__result || !Plugin.FixLobbyMenus.Value)
+                {
+                    return;
+                }
+
+                var rows = __instance._playerSlots;
+                if (rows == null || rows.Count <= LobbyRows.GameRows)
+                {
+                    return;
+                }
+
+                var anyMenuOpen = false;
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var row = rows[i];
+                    if (row == null)
+                    {
+                        continue;
+                    }
+
+                    if ((row.EmptySlot != null && row.EmptySlot.ContextMenuVisible)
+                        || (row.AssignedPlayer != null && row.AssignedPlayer.ContextMenuVisible)
+                        || IsOpen(row.FactionSetting) || IsOpen(row.FactionHeroSetting)
+                        || IsOpen(row.AvailablePositions) || IsOpen(row.ColorSetting) || IsOpen(row.TeamSetting))
+                    {
+                        anyMenuOpen = true;
+                        break;
+                    }
+                }
+
+                var keep = LobbyRows.KeepPanelOpen(rows.Count, anyMenuOpen);
+                if (keep)
+                {
+                    __result = true;
+                }
+
+                // Log only changes, not every frame.
+                if (keep != MenusKeptOpen)
+                {
+                    MenusKeptOpen = keep;
+                    if (keep)
+                    {
+                        Diag.LogFew("lobby-menu", "panel kept open: a menu is open (rows " + rows.Count + ")", 50);
+                    }
+                    else
+                    {
+                        Diag.LogFew("lobby-menu", "panel released", 50);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Diag.LogFew("lobby-error", e.ToString(), 5);
+            }
+        }
+
+        /// <summary>True when the dropdown exists and is open.</summary>
+        static bool IsOpen<T>(Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotDropDownViewModel<T> dropdown)
+        {
+            return dropdown != null && dropdown.OpenState;
+        }
+
+        /// <summary>
+        /// The game's RefreshPlayerSlots trims the list to six rows on every refresh, so the rows the postfix adds
+        /// for slots 7+ were rebuilt each time (flicker, closed dropdowns). On maps with more than six slots this
+        /// does the game's steps itself for one row per slot plus two blank rows, touching only rows that are
+        /// wrong, and returns false to skip the game's method.
+        /// </summary>
+        public static bool LobbyRowsPrefix(KingArt.UI.ViewModels.PartyLobbyViewModel __instance)
+        {
+            try
+            {
+                if (!Plugin.FixLobbyRows.Value)
+                {
+                    return true;
+                }
+
+                var service = __instance._gameSetupService;
+                var setup = service == null ? null : service.CurrentSetup;
+                var rows = __instance._playerSlots;
+                if (setup == null || rows == null
+                    || !LobbyRows.ShouldTakeOver(setup.SetupType == Assets.Code.GameSetupType.TLS, setup.VisibleSlots))
+                {
+                    return true;
+                }
+
+                // The game sets this from the setup; we only get here outside The Last Stand.
+                __instance.IsTLS = false;
+                var target = LobbyRows.TargetRows(setup.VisibleSlots);
+                var player = Il2CppType.Of<Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel>();
+                var blank = Il2CppType.Of<Assets.Code.UI.com.kingart.dow.ui.Party.EmptyPlayerSlotViewModel>();
+
+                var rightType = new List<bool>();
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var row = rows[i];
+                    var want = LobbyRows.IsPlayerRow(i, setup.VisibleSlots) ? player : blank;
+                    rightType.Add(row != null && row.GetIl2CppType().FullName == want.FullName);
+                }
+
+                var before = rows.Count;
+                var ops = LobbyRows.Plan(rightType, target);
+                foreach (var op in ops)
+                {
+                    // For Add and Replace, op.Index is the row's index in the finished list.
+                    var want = LobbyRows.IsPlayerRow(op.Index, setup.VisibleSlots) ? player : blank;
+                    switch (op.Kind)
+                    {
+                        case LobbyRowOpKind.RemoveAt:
+                            rows.RemoveAt(op.Index);
+                            break;
+                        case LobbyRowOpKind.Add:
+                            rows.Add(__instance.CreateSlot(want));
+                            break;
+                        case LobbyRowOpKind.Replace:
+                            rows.RemoveAt(op.Index);
+                            rows.Insert(op.Index, __instance.CreateSlot(want));
+                            break;
+                    }
+                }
+
+                Diag.LogFew("lobby-fix", "rows " + before + " -> " + rows.Count + " for " + setup.VisibleSlots
+                    + " slots, " + ops.Count + " step(s)", 10);
+                return false;
+            }
+            catch (Exception e)
+            {
+                Diag.LogFew("lobby-error", e.ToString(), 5);
+                return true;
+            }
         }
 
         /// <summary>
