@@ -6,7 +6,7 @@
   "baseTemplate": "HC_SL_4P_02_BP_Template_01",
   "title": "Badzones (8 players)",
   "description": "Custom map: Badzones with four extra bases, for 4v4.",
-  "expect": {"configs": "0dcdc49c69959ccc", "baseTemplate": "d98622e2657851ec"},
+  "expect": {"configs": "eb012859bbebd243", "baseTemplate": "d98622e2657851ec"},
   "addSlots": [
     {"slot": 5, "like": 2, "team": 1, "hq": [113, 209], "muster": [126, 186], "cameraRotation": 45, "color": [0.55, 0.3, 0.1], "turretPlots": [130, 131], "heavyTurretPlots": [133]},
     {"slot": 6, "like": 2, "team": 1, "hq": [285, 189], "muster": [276, 165], "cameraRotation": 45, "color": [0.9, 0.9, 0.9], "turretPlots": [132, 137], "heavyTurretPlots": [149]},

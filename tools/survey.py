@@ -17,7 +17,7 @@ from pathlib import Path
 
 from mapgeo import MapGeo
 
-DUMP = Path(__file__).resolve().parent.parent / "dumps" / "build-27288060"
+DUMP = Path(__file__).resolve().parent.parent / "dumps" / "build-27447005"
 
 
 def load(sid):

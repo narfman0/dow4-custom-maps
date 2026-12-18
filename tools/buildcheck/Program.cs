@@ -16,7 +16,7 @@ static class Program
     static int Main(string[] args)
     {
         var root = args.Length > 0 ? args[0] : ".";
-        var dump = args.Length > 1 ? args[1] : Path.Combine(root, "dumps", "build-27288060");
+        var dump = args.Length > 1 ? args[1] : Path.Combine(root, "dumps", "build-27447005");
         var outDir = args.Length > 2 ? args[2] : null;
         var failures = 0;
         var files = new List<string>();

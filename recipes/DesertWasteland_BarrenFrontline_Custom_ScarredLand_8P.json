@@ -6,7 +6,7 @@
   "baseTemplate": "DW_BP_6P_01_BP_Template_01",
   "title": "Scarred Land (8 players)",
   "description": "Custom map: Scarred Land with two extra bases, for 4v4.",
-  "expect": {"configs": "4f2badb9528e2b6a", "baseTemplate": "333a4ec812ec0841"},
+  "expect": {"configs": "39e7b462c243124a", "baseTemplate": "333a4ec812ec0841"},
 
   "addSlots": [
     {"slot": 7, "like": 3, "team": 1, "hq": [166, 150], "muster": [142, 141], "cameraRotation": 315,

@@ -8,8 +8,8 @@ Maps are described by small *recipe* files: a list of changes to a map that ship
 the map on your machine from your own game files when the game starts. This repository and its releases contain no
 game data, and nothing in the game folder is modified.
 
-**Status: experimental.** Made and tested on one machine, on Linux (Proton), against game Patch 1
-(build 27288060). See [What is and is not tested](#what-is-and-is-not-tested) before relying on it.
+**Status: experimental.** Made and tested on one machine, on Linux (Proton), against game Patch 2
+(build 27447005). See [What is and is not tested](#what-is-and-is-not-tested) before relying on it.
 
 ## What you get
 

@@ -6,7 +6,7 @@
   "baseTemplate": "HC_MF_6P_01_BP_Template_01",
   "title": "Labyrinth of Steel (8 players)",
   "description": "Custom map: Labyrinth of Steel with two extra bases, for 4v4.",
-  "expect": {"configs": "cc563469033ccf36", "baseTemplate": "51b2cb67cbcd4a00"},
+  "expect": {"configs": "5cba0673e771b623", "baseTemplate": "51b2cb67cbcd4a00"},
 
   "addSlots": [
     {"slot": 7, "like": 3, "team": 1, "hq": [262, 160], "muster": [222, 160], "cameraRotation": 45,

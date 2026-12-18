@@ -5,6 +5,6 @@
   "baseTemplate": "HC_MF_6P_01_BP_Template_01",
   "title": "Labyrinth of Steel (Swapped)",
   "description": "Custom map test: Labyrinth of Steel with the two sides' starting positions swapped.",
-  "expect": {"configs": "cc563469033ccf36", "baseTemplate": "51b2cb67cbcd4a00"},
+  "expect": {"configs": "5cba0673e771b623", "baseTemplate": "51b2cb67cbcd4a00"},
   "remapSlots": {"1": 4, "2": 5, "3": 6, "4": 1, "5": 2, "6": 3}
 }

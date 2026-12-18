@@ -5,6 +5,10 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$ROOT/CustomMaps/CustomMaps.csproj")
+if ! grep -q "BepInPlugin(.*\"$VERSION\")" "$ROOT/CustomMaps/Plugin.cs"; then
+  echo "CustomMaps.csproj says $VERSION but the BepInPlugin attribute in Plugin.cs does not: bump both." >&2
+  exit 1
+fi
 if [ "${NOBUILD:-0}" != 1 ]; then "$ROOT/tools/build.sh" CustomMaps; fi
 STAGE=$(mktemp -d)
 TARGET="$STAGE/BepInEx/plugins/DoW4CustomMaps"

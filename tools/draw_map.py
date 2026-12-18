@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-DUMP = ROOT / "dumps" / "build-27288060"
+DUMP = ROOT / "dumps" / "build-27447005"
 S = 2.0  # pixels per world unit
 COLORS = {0: "#bbbbbb", 1: "#e6194b", 2: "#3cb44b", 3: "#4363d8", 4: "#f58231", 5: "#911eb4", 6: "#00c8c8",
           7: "#e6d800", 8: "#f032e6"}

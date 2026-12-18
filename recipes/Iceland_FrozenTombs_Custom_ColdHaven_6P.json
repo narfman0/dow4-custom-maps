@@ -6,7 +6,7 @@
   "baseTemplate": "IL_FT_4P_01_BP_Template_01",
   "title": "Cold Haven (6 players)",
   "description": "Custom map: Cold Haven with two extra bases, for 3v3.",
-  "expect": {"configs": "ad435314e6d81ff5", "baseTemplate": "43daa37c2248aeba"},
+  "expect": {"configs": "d57c86406dc30eb1", "baseTemplate": "43daa37c2248aeba"},
   "addSlots": [
     {"slot": 5, "like": 2, "team": 1, "hq": [282, 205], "muster": [318, 192], "cameraRotation": 45, "color": [0.55, 0.3, 0.1], "turretPlots": [106, 78], "heavyTurretPlots": [82]},
     {"slot": 6, "like": 3, "team": 2, "hq": [-154, -219], "muster": [-131, -206], "cameraRotation": 225, "color": [0.9, 0.9, 0.9], "turretPlots": [116, 140], "heavyTurretPlots": [111]}
