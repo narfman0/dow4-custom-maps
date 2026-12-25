@@ -1355,7 +1355,10 @@ namespace DoW4AutoPlay
                     break;
 
                 case Phase.LobbyReady:
-                    // with Steam in offline mode the rows only come once the match starts: nothing to wait for
+                    // After a fast start the lobby's player rows only come once the match starts (online and offline
+                    // alike; waiting 30 s for them changed nothing): nothing to wait for. A plugin that changes a slot
+                    // when its row is made (the faction packs' LobbySlots) then acts after the start was asked, so a
+                    // pack must sit on a slot whose own faction is its donor, or the match crashes while loading.
                     if (Fast ? !LobbySettled(now) && now - _phaseStart < (_lobbyLook == null ? 1 : 15) : now - _phaseStart < 4)
                     {
                         return;
