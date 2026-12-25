@@ -45,6 +45,14 @@ namespace DoW4AutoPlay
     ///     "viewBack": 26,          how far behind the spot the camera aims, so the spot lands mid-screen (the
     ///                              floor lies below the camera's own reference height)
     ///     "viewsAt": 20,           seconds into the match at which the views are taken
+    ///     "fast": true,            shorten the way to the battle: skip the logos, no frame rate cap or vsync and
+    ///                              high-priority asset loading until the battle runs, no shader warmup (the first
+    ///                              seconds of the battle may stutter), and menu steps that go on as soon as the
+    ///                              screen is there instead of after fixed waits
+    ///     "speed": 5,              game speed once the battle runs, one of the game's own steps (0.1 0.5 0.7 0.8 0.9
+    ///                              1 1.25 2 5); "seconds" and "viewsAt" then count game time, "maxSeconds" real time.
+    ///                              The simulation does at most one tick (1/16 s) per frame, so late in a big match 5
+    ///                              gives about 3; the log's "speed:" lines say what it really was
     ///     "tickStats": true }      time every simulation tick (Battle.ComputeTick) and write a summary every 30 s
     ///                              and at quit to ticks.tsv (median / p95 / max ms, ticks over the 62.5 ms budget)
     ///
@@ -104,6 +112,8 @@ namespace DoW4AutoPlay
                 Run.EditorClose = r.TryGetProperty("editorClose", out var ec) && ec.GetBoolean();
                 Run.EditorEdit = r.TryGetProperty("editorEdit", out var ee) && ee.GetBoolean();
                 Run.ViewBack = r.TryGetProperty("viewBack", out var vb) ? (float)vb.GetDouble() : 26f;
+                Run.Fast = r.TryGetProperty("fast", out var fa) && fa.GetBoolean();
+                Run.Speed = r.TryGetProperty("speed", out var sp) ? sp.GetDouble() : 1;
                 Run.TickStatsWanted = r.TryGetProperty("tickStats", out var ts) && ts.GetBoolean();
                 if (r.TryGetProperty("views", out var views))
                 {
@@ -152,9 +162,22 @@ namespace DoW4AutoPlay
             }
 
             h.Patch(update, postfix: new HarmonyMethod(typeof(Run), nameof(Run.Tick)));
-            if (Run.TickStatsWanted)
+            if (Run.TickStatsWanted || Run.Speed != 1) // the tick count is the clock of a fast match
             {
                 TickStats.Install(h, dir);
+            }
+
+            if (Run.Fast)
+            {
+                try
+                {
+                    h.Patch(AccessTools.Method(typeof(Code.ShaderWarmup.ShaderWarmupControl), "ProvideTask"),
+                        prefix: new HarmonyMethod(typeof(Run), nameof(Run.NoWarmup)));
+                }
+                catch (Exception e)
+                {
+                    Run.Note("could not switch off the shader warmup: " + e.Message);
+                }
             }
 
             TryPatch(h, typeof(SpawnStructureAction), nameof(Run.StructureSpawn));
@@ -206,8 +229,10 @@ namespace DoW4AutoPlay
     {
         internal static string Dir, Scenario;
         internal static double Seconds, MaxSeconds, ShotEvery, ViewsAt, EditorAt = -1;
-        internal static bool EditorSave, EditorClose, EditorEdit, UntilFinished, TickStatsWanted;
+        internal static bool EditorSave, EditorClose, EditorEdit, UntilFinished, TickStatsWanted, Fast;
+        internal static double Speed = 1;
         static double _finishedAt = -1;
+        static double _endingSince = -1;
         static string _lastScreen;
         static double _nextScreenCheck;
 
@@ -317,7 +342,7 @@ namespace DoW4AutoPlay
         /// <summary>Walks the camera through the requested views, one every few seconds, with a screenshot of each.</summary>
         static void StepViews(double now)
         {
-            if (Views.Count == 0 || now - _phaseStart < ViewsAt || _view >= Views.Count)
+            if (Views.Count == 0 || Played(now) < ViewsAt || _view >= Views.Count)
             {
                 return;
             }
@@ -377,9 +402,12 @@ namespace DoW4AutoPlay
             }
         }
 
+        static double _lastPress;
+
         /// <summary>Does what pressing a key on the title screen does (the game signs in and opens the main menu).</summary>
         static void PressStart()
         {
+            _lastPress = Now;
             try
             {
                 var view = UnityEngine.Object.FindObjectOfType<Assets.Code.UI.com.kingart.dow.ui.Views.IISView>(true);
@@ -927,6 +955,191 @@ namespace DoW4AutoPlay
 
         static bool _quitSent, _failed;
 
+        static bool _uncapped;
+        static long _ticksAtStart;
+        static int _speedIndex = -1;
+        static double _nextSpeedCheck, _speedNote, _playTime;
+        static int _framesSinceNote;
+        static double _gameSinceNote;
+
+        /// <summary>Loading goes one step per frame, so the game's 60 fps cap (its settings apply it again at several
+        /// points of the start) is what most of the loading time consists of.</summary>
+        static void Uncap(bool loading)
+        {
+            if (UnityEngine.QualitySettings.vSyncCount != 0)
+            {
+                UnityEngine.QualitySettings.vSyncCount = 0;
+            }
+
+            if (UnityEngine.Application.targetFrameRate != -1)
+            {
+                Note("frame rate cap was " + UnityEngine.Application.targetFrameRate + ", now off");
+                UnityEngine.Application.targetFrameRate = -1;
+            }
+
+            var wanted = loading ? UnityEngine.ThreadPriority.High : UnityEngine.ThreadPriority.BelowNormal;
+            if (loading != _uncapped)
+            {
+                Note("asset loading priority was " + UnityEngine.Application.backgroundLoadingPriority + ", now " + wanted);
+                _uncapped = loading;
+            }
+
+            if (UnityEngine.Application.backgroundLoadingPriority != wanted)
+            {
+                UnityEngine.Application.backgroundLoadingPriority = wanted;
+            }
+        }
+
+        /// <summary>Keeps the asked game speed (the game sets its own back at the start of a battle) and logs every
+        /// 30 s how fast the game really ran.</summary>
+        static void KeepSpeed(double now)
+        {
+            _framesSinceNote++;
+            if (now > _nextSpeedCheck)
+            {
+                _nextSpeedCheck = now + 0.5;
+                var scale = ServiceLocator.GetService<KingArt.TimeScale.ITimeScaleManager>();
+                if (_speedIndex < 0)
+                {
+                    var all = scale.PossibleTimeScales;
+                    for (var i = 0; i < all.Length; i++)
+                    {
+                        if (_speedIndex < 0 || Math.Abs(all[i] - Speed) < Math.Abs(all[_speedIndex] - Speed))
+                        {
+                            _speedIndex = i;
+                        }
+                    }
+
+                    Note("game speed: step " + _speedIndex + " = " + all[_speedIndex]);
+                }
+
+                if (scale.CurrentTimeIndex != _speedIndex)
+                {
+                    scale.SetTimeIndex(_speedIndex);
+                }
+            }
+
+            if (now - _speedNote > 30)
+            {
+                if (_speedNote > 0)
+                {
+                    var real = now - _speedNote;
+                    Note(string.Format(CultureInfo.InvariantCulture, "speed: {0:0} s of game time in {1:0} s = {2:0.0}x, {3:0} fps",
+                        Played(now) - _gameSinceNote, real, (Played(now) - _gameSinceNote) / real, _framesSinceNote / real));
+                }
+
+                _speedNote = now;
+                _gameSinceNote = Played(now);
+                _framesSinceNote = 0;
+            }
+        }
+
+        /// <summary>What the game's own -disableshaderwarmup switch does.</summary>
+        public static void NoWarmup(Code.ShaderWarmup.ShaderWarmupControl __instance)
+        {
+            __instance._shouldPrewarmShaders = false;
+        }
+
+        static bool _logosSkipped;
+
+        /// <summary>The logos run 13 s and the game loads nothing meanwhile; its own skip flag ends them.</summary>
+        static void SkipLogos()
+        {
+            if (_logosSkipped || ScreenId() != "SplashScreen")
+            {
+                return;
+            }
+
+            var view = UnityEngine.Object.FindObjectOfType<Assets.Code.UI.com.kingart.dow.ui.Views.SplashScreenView>(true);
+            var vm = view == null ? null : view.ViewModel;
+            if (vm != null)
+            {
+                vm.Skip = true;
+                _logosSkipped = true;
+                Note("logos skipped");
+            }
+        }
+
+        /// <summary>The title screen is up and everything behind it has been loaded.</summary>
+        static bool TitleReady()
+        {
+            try
+            {
+                return ScreenId() == "IIS"
+                    && ServiceLocator.GetService<KingArt.GameCore.ApplicationState.IApplicationStateHandler>().CurrentState
+                        == KingArt.GameCore.ApplicationState.ApplicationState.MainMenu
+                    && ServiceLocator.GetService<KingArt.GameCore.ApplicationSequences.IApplicationSequenceService>().IsDone;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Back to the game's own frame rate settings once the battle is there (unless it runs fast).</summary>
+        static void Loaded()
+        {
+            _playTime = 0;
+            _ticksAtStart = TickStats.Count;
+            if (Fast && Speed == 1)
+            {
+                UnityEngine.Application.targetFrameRate = 60;
+                UnityEngine.Application.backgroundLoadingPriority = UnityEngine.ThreadPriority.BelowNormal;
+            }
+        }
+
+        /// <summary>Seconds of play: real time, or simulated time when a speed was asked for.</summary>
+        static double Played(double now) => Speed == 1 ? now - _phaseStart
+            : TickStats.Enabled ? (TickStats.Count - _ticksAtStart) / 16.0 : _playTime;
+
+        /// <summary>Fixed waits between menu steps; the fast way only waits a moment for the screen to settle.</summary>
+        static double Pause(double normal, double fast) => Fast ? fast : normal;
+
+        static string _lobbyLook;
+        static double _lobbyLookSince;
+
+        /// <summary>The lobby is ready to start, its player rows are on the screen and nothing in its slots has changed
+        /// for two seconds. The rows matter: other plugins change a slot when its row is made (the faction packs'
+        /// LobbySlots), and a match started in between crashes with half of the change.</summary>
+        static bool LobbySettled(double now)
+        {
+            string look = null;
+            try
+            {
+                var setup = Setup.CurrentSetup;
+                var view = UnityEngine.Object.FindObjectOfType<KingArt.UI.ViewModels.PartyLobbyView>(true);
+                var rows = view == null || view.ViewModel == null ? null : view.ViewModel.PlayerSlots;
+                if (setup != null && setup.SetupSlots != null && setup.SetupSlots.Count > 0 && rows != null && rows.Count > 0
+                    && Setup.IsReadyToStartGame(out _))
+                {
+                    look = rows.Count + ":";
+                    for (var i = 0; i < rows.Count; i++)
+                    {
+                        look += (int)rows[i].AssignedBattleSlotId + ",";
+                    }
+
+                    for (var i = 0; i < setup.SetupSlots.Count; i++)
+                    {
+                        var b = setup.SetupSlots[i].BattleSetup;
+                        look += "|" + (b == null ? "-" : (int)b.ChosenFaction + " " + (int)b.ChosenTeam + " " + b.AIDifficulty + " "
+                            + b.ModelVariantScheme + " " + b.SubFactionOverride);
+                    }
+                }
+            }
+            catch
+            {
+                // not there yet
+            }
+
+            if (look != _lobbyLook)
+            {
+                _lobbyLook = look;
+                _lobbyLookSince = now;
+            }
+
+            return look != null && now - _lobbyLookSince > 2;
+        }
+
         public static void Tick()
         {
             if (_failed)
@@ -977,6 +1190,24 @@ namespace DoW4AutoPlay
 
             TickStats.Step(now);
 
+            if (_phase == Phase.Running)
+            {
+                _playTime += UnityEngine.Time.deltaTime;
+                if (Speed != 1)
+                {
+                    Uncap(false);
+                    KeepSpeed(now);
+                }
+            }
+            else if (Fast && _phase < Phase.Running)
+            {
+                Uncap(true);
+                if (_phase <= Phase.WaitMenu)
+                {
+                    SkipLogos();
+                }
+            }
+
             if (ShotEvery > 0 && now > _nextShot && _phase >= Phase.Settle && _phase < Phase.Quitting)
             {
                 _nextShot = now + ShotEvery;
@@ -991,7 +1222,7 @@ namespace DoW4AutoPlay
             switch (_phase)
             {
                 case Phase.WaitService:
-                    if (now - _phaseStart < 5)
+                    if (now - _phaseStart < Pause(5, 0.5))
                     {
                         return;
                     }
@@ -1015,7 +1246,12 @@ namespace DoW4AutoPlay
                     break;
 
                 case Phase.WaitMenu:
-                    if (_task == null || _task.IsCompleted || now - _phaseStart > 180)
+                    // the command notices the menu some seconds late
+                    if (Fast && TitleReady())
+                    {
+                        Go(Phase.Settle, "title screen ready");
+                    }
+                    else if (_task == null || _task.IsCompleted || now - _phaseStart > 180)
                     {
                         Go(Phase.Settle, "main menu: " + (now - _phaseStart > 180 ? "gave up waiting" : Describe(_task)));
                         _nextShot = now + 6;
@@ -1024,7 +1260,7 @@ namespace DoW4AutoPlay
                     break;
 
                 case Phase.Settle:
-                    if (now - _phaseStart < 10)
+                    if (now - _phaseStart < Pause(10, 0.5))
                     {
                         return;
                     }
@@ -1061,13 +1297,19 @@ namespace DoW4AutoPlay
                             PressStart();
                         }
                     }
-                    else if (_lobbyStep == 1 && ((screen == "MainMenu" && waited > 4) || waited > 45))
+                    else if (_lobbyStep == 1 && Fast && screen == "IIS" && waited < 3 && now - _lastPress > 1)
+                    {
+                        // the title screen ignores a press that comes before it is done opening; with Steam in
+                        // offline mode it never is, and the lobby opens without it
+                        PressStart();
+                    }
+                    else if (_lobbyStep == 1 && ((screen == "MainMenu" && waited > Pause(4, 0.5)) || waited > Pause(45, 3)))
                     {
                         _lobbyStep = 2;
                         _stepTime = now;
                         Navigate("ScenarioSelection", null);
                     }
-                    else if (_lobbyStep == 2 && ((screen == "ScenarioSelection" && waited > 5) || waited > 30))
+                    else if (_lobbyStep == 2 && ((screen == "ScenarioSelection" && waited > Pause(5, 0.5)) || waited > 30))
                     {
                         _lobbyStep = 3;
                         _stepTime = now;
@@ -1081,7 +1323,7 @@ namespace DoW4AutoPlay
 
                         Navigate("ScenarioSetup", new KingArt.UI.ViewModels.ScenarioSetupViewModelPayload(scenario, field));
                     }
-                    else if (_lobbyStep == 3 && ((screen == "ScenarioSetup" && waited > 8) || waited > 30))
+                    else if (_lobbyStep == 3 && ((screen == "ScenarioSetup" && (Fast ? LobbySettled(now) : waited > 8)) || waited > Pause(30, 10)))
                     {
                         _lobbyStep = 4;
                         Shot("lobby");
@@ -1113,7 +1355,8 @@ namespace DoW4AutoPlay
                     break;
 
                 case Phase.LobbyReady:
-                    if (now - _phaseStart < 4)
+                    // with Steam in offline mode the rows only come once the match starts: nothing to wait for
+                    if (Fast ? !LobbySettled(now) && now - _phaseStart < (_lobbyLook == null ? 1 : 15) : now - _phaseStart < 4)
                     {
                         return;
                     }
@@ -1149,6 +1392,7 @@ namespace DoW4AutoPlay
                         if (_sawSpawn)
                         {
                             Go(Phase.Running, _taskName + " -> battle running");
+                            Loaded();
                             _nextShot = now + 3;
                         }
                         else if (now - _phaseStart > 300)
@@ -1161,6 +1405,7 @@ namespace DoW4AutoPlay
                     {
                         var result = Describe(_task);
                         Go(Phase.Running, _taskName + " -> " + result);
+                        Loaded();
                         _nextShot = now + 3;
                     }
                     else if (now - _phaseStart > 600)
@@ -1186,18 +1431,27 @@ namespace DoW4AutoPlay
                         if (current != _lastScreen)
                         {
                             Note("screen: " + (_lastScreen ?? "(none)") + " -> " + current + " at " + Math.Round(now - _phaseStart) + " s of play");
+                            _endingSince = current == "IngameSequence" ? now : -1;
                             _lastScreen = current;
                         }
                     }
 
-                    if (UntilFinished && _finishedAt > 0 && now - _finishedAt > 25)
+                    // a pack's match can end without ever showing the result screen (Eldar, at any speed): the
+                    // game's outcome line is in Player.log by then
+                    if (UntilFinished && _finishedAt < 0 && _endingSince > 0 && now - _endingSince > 25)
+                    {
+                        _finishedAt = now;
+                        Note("no result screen 25 s after the end of the match: taking it as finished");
+                    }
+
+                    if (UntilFinished && _finishedAt > 0 && now - _finishedAt > Pause(25, 8))
                     {
                         Shot("finished");
                         Go(Phase.Quitting, "the match is over");
                         break;
                     }
 
-                    if (Seconds > 0 && now - _phaseStart > Seconds)
+                    if (Seconds > 0 && Played(now) > Seconds)
                     {
                         Shot();
                         Go(Phase.Quitting, "run time over");

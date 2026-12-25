@@ -35,6 +35,9 @@ namespace DoW4AutoPlay
 
         internal static bool Enabled => _enabled;
 
+        /// <summary>Simulation ticks since the launch.</summary>
+        internal static long Count => Volatile.Read(ref _written);
+
         /// <summary>Hooks Battle.ComputeTick. Missing target or failed patch: logged once, the run goes on.</summary>
         internal static void Install(Harmony h, string dir)
         {
