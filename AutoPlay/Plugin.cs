@@ -51,7 +51,8 @@ namespace DoW4AutoPlay
     ///                              screen is there instead of after fixed waits
     ///     "speed": 5,              game speed once the battle runs, one of the game's own steps (0.1 0.5 0.7 0.8 0.9
     ///                              1 1.25 2 5); "seconds" and "viewsAt" then count game time, "maxSeconds" real time.
-    ///                              The frame rate stays uncapped above 1
+    ///                              The simulation does at most one tick (1/16 s) per frame, so late in a big match 5
+    ///                              gives about 3; the log's "speed:" lines say what it really was
     ///     "tickStats": true }      time every simulation tick (Battle.ComputeTick) and write a summary every 30 s
     ///                              and at quit to ticks.tsv (median / p95 / max ms, ticks over the 62.5 ms budget)
     ///
@@ -161,7 +162,7 @@ namespace DoW4AutoPlay
             }
 
             h.Patch(update, postfix: new HarmonyMethod(typeof(Run), nameof(Run.Tick)));
-            if (Run.TickStatsWanted)
+            if (Run.TickStatsWanted || Run.Speed != 1) // the tick count is the clock of a fast match
             {
                 TickStats.Install(h, dir);
             }
@@ -231,6 +232,7 @@ namespace DoW4AutoPlay
         internal static bool EditorSave, EditorClose, EditorEdit, UntilFinished, TickStatsWanted, Fast;
         internal static double Speed = 1;
         static double _finishedAt = -1;
+        static double _endingSince = -1;
         static string _lastScreen;
         static double _nextScreenCheck;
 
@@ -400,9 +402,12 @@ namespace DoW4AutoPlay
             }
         }
 
+        static double _lastPress;
+
         /// <summary>Does what pressing a key on the title screen does (the game signs in and opens the main menu).</summary>
         static void PressStart()
         {
+            _lastPress = Now;
             try
             {
                 var view = UnityEngine.Object.FindObjectOfType<Assets.Code.UI.com.kingart.dow.ui.Views.IISView>(true);
@@ -951,6 +956,7 @@ namespace DoW4AutoPlay
         static bool _quitSent, _failed;
 
         static bool _uncapped;
+        static long _ticksAtStart;
         static int _speedIndex = -1;
         static double _nextSpeedCheck, _speedNote, _playTime;
         static int _framesSinceNote;
@@ -1018,12 +1024,12 @@ namespace DoW4AutoPlay
                 if (_speedNote > 0)
                 {
                     var real = now - _speedNote;
-                    Note(string.Format(CultureInfo.InvariantCulture, "speed: {0:0.0} s of game time in {1:0.0} s = {2:0.00}x, {3:0} fps",
-                        _playTime - _gameSinceNote, real, (_playTime - _gameSinceNote) / real, _framesSinceNote / real));
+                    Note(string.Format(CultureInfo.InvariantCulture, "speed: {0:0} s of game time in {1:0} s = {2:0.0}x, {3:0} fps",
+                        Played(now) - _gameSinceNote, real, (Played(now) - _gameSinceNote) / real, _framesSinceNote / real));
                 }
 
                 _speedNote = now;
-                _gameSinceNote = _playTime;
+                _gameSinceNote = Played(now);
                 _framesSinceNote = 0;
             }
         }
@@ -1074,6 +1080,7 @@ namespace DoW4AutoPlay
         static void Loaded()
         {
             _playTime = 0;
+            _ticksAtStart = TickStats.Count;
             if (Fast && Speed == 1)
             {
                 UnityEngine.Application.targetFrameRate = 60;
@@ -1081,23 +1088,56 @@ namespace DoW4AutoPlay
             }
         }
 
-        /// <summary>Seconds of play: real time, or game time when a speed was asked for.</summary>
-        static double Played(double now) => Speed == 1 ? now - _phaseStart : _playTime;
+        /// <summary>Seconds of play: real time, or simulated time when a speed was asked for.</summary>
+        static double Played(double now) => Speed == 1 ? now - _phaseStart
+            : TickStats.Enabled ? (TickStats.Count - _ticksAtStart) / 16.0 : _playTime;
 
         /// <summary>Fixed waits between menu steps; the fast way only waits a moment for the screen to settle.</summary>
         static double Pause(double normal, double fast) => Fast ? fast : normal;
 
-        static bool LobbyBuilt()
+        static string _lobbyLook;
+        static double _lobbyLookSince;
+
+        /// <summary>The lobby is ready to start, its player rows are on the screen and nothing in its slots has changed
+        /// for two seconds. The rows matter: other plugins change a slot when its row is made (the faction packs'
+        /// LobbySlots), and a match started in between crashes with half of the change.</summary>
+        static bool LobbySettled(double now)
         {
+            string look = null;
             try
             {
                 var setup = Setup.CurrentSetup;
-                return setup != null && setup.SetupSlots != null && setup.SetupSlots.Count > 0 && Setup.IsReadyToStartGame(out _);
+                var view = UnityEngine.Object.FindObjectOfType<KingArt.UI.ViewModels.PartyLobbyView>(true);
+                var rows = view == null || view.ViewModel == null ? null : view.ViewModel.PlayerSlots;
+                if (setup != null && setup.SetupSlots != null && setup.SetupSlots.Count > 0 && rows != null && rows.Count > 0
+                    && Setup.IsReadyToStartGame(out _))
+                {
+                    look = rows.Count + ":";
+                    for (var i = 0; i < rows.Count; i++)
+                    {
+                        look += (int)rows[i].AssignedBattleSlotId + ",";
+                    }
+
+                    for (var i = 0; i < setup.SetupSlots.Count; i++)
+                    {
+                        var b = setup.SetupSlots[i].BattleSetup;
+                        look += "|" + (b == null ? "-" : (int)b.ChosenFaction + " " + (int)b.ChosenTeam + " " + b.AIDifficulty + " "
+                            + b.ModelVariantScheme + " " + b.SubFactionOverride);
+                    }
+                }
             }
             catch
             {
-                return false;
+                // not there yet
             }
+
+            if (look != _lobbyLook)
+            {
+                _lobbyLook = look;
+                _lobbyLookSince = now;
+            }
+
+            return look != null && now - _lobbyLookSince > 2;
         }
 
         public static void Tick()
@@ -1152,7 +1192,6 @@ namespace DoW4AutoPlay
 
             if (_phase == Phase.Running)
             {
-                // Unity caps a frame's game time (maximumDeltaTime), so this is what the simulation really got
                 _playTime += UnityEngine.Time.deltaTime;
                 if (Speed != 1)
                 {
@@ -1258,7 +1297,13 @@ namespace DoW4AutoPlay
                             PressStart();
                         }
                     }
-                    else if (_lobbyStep == 1 && ((screen == "MainMenu" && waited > Pause(4, 0.5)) || waited > 45))
+                    else if (_lobbyStep == 1 && Fast && screen == "IIS" && waited < 3 && now - _lastPress > 1)
+                    {
+                        // the title screen ignores a press that comes before it is done opening; with Steam in
+                        // offline mode it never is, and the lobby opens without it
+                        PressStart();
+                    }
+                    else if (_lobbyStep == 1 && ((screen == "MainMenu" && waited > Pause(4, 0.5)) || waited > Pause(45, 3)))
                     {
                         _lobbyStep = 2;
                         _stepTime = now;
@@ -1278,7 +1323,7 @@ namespace DoW4AutoPlay
 
                         Navigate("ScenarioSetup", new KingArt.UI.ViewModels.ScenarioSetupViewModelPayload(scenario, field));
                     }
-                    else if (_lobbyStep == 3 && ((screen == "ScenarioSetup" && waited > Pause(8, 1) && (!Fast || LobbyBuilt())) || waited > 30))
+                    else if (_lobbyStep == 3 && ((screen == "ScenarioSetup" && (Fast ? LobbySettled(now) : waited > 8)) || waited > Pause(30, 10)))
                     {
                         _lobbyStep = 4;
                         Shot("lobby");
@@ -1310,7 +1355,8 @@ namespace DoW4AutoPlay
                     break;
 
                 case Phase.LobbyReady:
-                    if (now - _phaseStart < Pause(4, 0.5))
+                    // with Steam in offline mode the rows only come once the match starts: nothing to wait for
+                    if (Fast ? !LobbySettled(now) && now - _phaseStart < (_lobbyLook == null ? 1 : 15) : now - _phaseStart < 4)
                     {
                         return;
                     }
@@ -1385,11 +1431,20 @@ namespace DoW4AutoPlay
                         if (current != _lastScreen)
                         {
                             Note("screen: " + (_lastScreen ?? "(none)") + " -> " + current + " at " + Math.Round(now - _phaseStart) + " s of play");
+                            _endingSince = current == "IngameSequence" ? now : -1;
                             _lastScreen = current;
                         }
                     }
 
-                    if (UntilFinished && _finishedAt > 0 && now - _finishedAt > 25)
+                    // a pack's match can end without ever showing the result screen (Eldar, at any speed): the
+                    // game's outcome line is in Player.log by then
+                    if (UntilFinished && _finishedAt < 0 && _endingSince > 0 && now - _endingSince > 25)
+                    {
+                        _finishedAt = now;
+                        Note("no result screen 25 s after the end of the match: taking it as finished");
+                    }
+
+                    if (UntilFinished && _finishedAt > 0 && now - _finishedAt > Pause(25, 8))
                     {
                         Shot("finished");
                         Go(Phase.Quitting, "the match is over");
