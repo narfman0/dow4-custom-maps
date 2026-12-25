@@ -4,9 +4,10 @@
     runcheck.py <run dir> <recipe id>
 
 Prints lobby rows, teams, where each headquarters spawned against the plan, what each new player built, which
-added resource points spawned and were captured, and the commonest errors after the match started.
+added resource points spawned and were captured, the commonest errors after the match started, and the simulation
+tick timing when the run had "tickStats": true (tools/ticks.py).
 """
-import sys, json, re, collections, math
+import sys, os, json, re, collections, math
 run, rid = sys.argv[1], sys.argv[2]
 rec = json.loads("\n".join(re.sub(r'^\s*//.*$', '', l) for l in open(f"recipes/{rid}.json").read().splitlines()))
 log = open(f"{run}/autoplay.log").read()
@@ -35,3 +36,7 @@ errs = collections.Counter(re.sub(r"\d+", "N", l)[:95] for l in pl[i:].splitline
 print("errors after start:", errs.most_common(5))
 bep = open(f"{run}/LogOutput.log", errors="replace").read()
 print("plugin warnings/errors:", [l.strip()[:160] for l in bep.splitlines() if "DoW4 Custom Maps" in l and ("Warning" in l or "Error" in l)])
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ticks import summary as tick_summary  # tools/ticks.py: only prints when the run has ticks.tsv ("tickStats")
+for line in tick_summary(run):
+    print(line)

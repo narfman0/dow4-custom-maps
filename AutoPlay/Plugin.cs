@@ -44,7 +44,9 @@ namespace DoW4AutoPlay
     ///                              is looking away from, so look south at southern spots)
     ///     "viewBack": 26,          how far behind the spot the camera aims, so the spot lands mid-screen (the
     ///                              floor lies below the camera's own reference height)
-    ///     "viewsAt": 20 }          seconds into the match at which the views are taken
+    ///     "viewsAt": 20,           seconds into the match at which the views are taken
+    ///     "tickStats": true }      time every simulation tick (Battle.ComputeTick) and write a summary every 30 s
+    ///                              and at quit to ticks.tsv (median / p95 / max ms, ticks over the 62.5 ms budget)
     ///
     /// While running, text files dropped into BepInEx/autoplay/cmd/ are executed line by line and deleted:
     ///   shot [name]                      save a screenshot
@@ -54,7 +56,7 @@ namespace DoW4AutoPlay
     ///   quit                             close the game
     ///
     /// Output in BepInEx/autoplay/: status.json (current phase), autoplay.log, spawns.tsv (every structure and
-    /// unit spawn with its slot and position), shots/*.png.
+    /// unit spawn with its slot and position), shots/*.png, ticks.tsv (with "tickStats").
     /// </summary>
     [BepInPlugin("local.dow4.autoplay", "DoW4 Auto Play", "0.1.0")]
     public sealed class Plugin : BasePlugin
@@ -102,6 +104,7 @@ namespace DoW4AutoPlay
                 Run.EditorClose = r.TryGetProperty("editorClose", out var ec) && ec.GetBoolean();
                 Run.EditorEdit = r.TryGetProperty("editorEdit", out var ee) && ee.GetBoolean();
                 Run.ViewBack = r.TryGetProperty("viewBack", out var vb) ? (float)vb.GetDouble() : 26f;
+                Run.TickStatsWanted = r.TryGetProperty("tickStats", out var ts) && ts.GetBoolean();
                 if (r.TryGetProperty("views", out var views))
                 {
                     foreach (var v in views.EnumerateArray())
@@ -136,6 +139,7 @@ namespace DoW4AutoPlay
             Directory.CreateDirectory(shots);
             File.WriteAllText(Path.Combine(dir, "autoplay.log"), "");
             File.WriteAllText(Path.Combine(dir, "spawns.tsv"), "seconds\tkind\tidentifier\tslot\tx\ty\tentity\n");
+            File.Delete(Path.Combine(dir, "ticks.tsv")); // a stale one from an earlier run would mislead
 
             var h = new Harmony("local.dow4.autoplay");
             var type = Type.GetType(
@@ -148,6 +152,11 @@ namespace DoW4AutoPlay
             }
 
             h.Patch(update, postfix: new HarmonyMethod(typeof(Run), nameof(Run.Tick)));
+            if (Run.TickStatsWanted)
+            {
+                TickStats.Install(h, dir);
+            }
+
             TryPatch(h, typeof(SpawnStructureAction), nameof(Run.StructureSpawn));
             TryPatch(h, typeof(SpawnUnitAction), nameof(Run.UnitSpawn));
             try
@@ -197,7 +206,7 @@ namespace DoW4AutoPlay
     {
         internal static string Dir, Scenario;
         internal static double Seconds, MaxSeconds, ShotEvery, ViewsAt, EditorAt = -1;
-        internal static bool EditorSave, EditorClose, EditorEdit, UntilFinished;
+        internal static bool EditorSave, EditorClose, EditorEdit, UntilFinished, TickStatsWanted;
         static double _finishedAt = -1;
         static string _lastScreen;
         static double _nextScreenCheck;
@@ -935,6 +944,7 @@ namespace DoW4AutoPlay
                 Note("auto play stopped on an error: " + e);
                 try
                 {
+                    TickStats.Finish(Now);
                     UnityEngine.Application.Quit();
                 }
                 catch
@@ -964,6 +974,8 @@ namespace DoW4AutoPlay
                 _nextPoll = now + 1;
                 PollCommands();
             }
+
+            TickStats.Step(now);
 
             if (ShotEvery > 0 && now > _nextShot && _phase >= Phase.Settle && _phase < Phase.Quitting)
             {
@@ -1197,6 +1209,7 @@ namespace DoW4AutoPlay
                     if (!_quitSent && now - _phaseStart > 2)
                     {
                         _quitSent = true;
+                        TickStats.Finish(now);
                         Note("closing the game");
                         try
                         {
