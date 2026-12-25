@@ -241,6 +241,39 @@ def remove_plots(template, kind, ids):
         template["Plots"].remove(found[0])
 
 
+def team_size(scenario):
+    """Players per team with the default teams: players / distinct ChosenTeam values."""
+    slots = player_slots(scenario)
+    teams = {s["ChosenTeam"] if isinstance(s.get("ChosenTeam"), int) else -i for i, s in slots.items()}
+    return len(slots) / len(teams) if teams else 0
+
+
+def scale_dominion_max_income(old, source_team_size, new_team_size):
+    """new (1 + m) = old (1 + m) * old team size / new team size, rounded to 3 decimals (as MapBuilder.cs)."""
+    scaled = (1.0 + old) * source_team_size / new_team_size - 1.0
+    return round(scaled * 1000.0) / 1000.0
+
+
+def set_dominion_max_income(recipe, scenario, source_team_size, new_team_size):
+    """The recipe's "dominionMaxIncomeModifier": a number, or "scale" (see CustomMaps/MapBuilder.cs, Recipe)."""
+    value = recipe.get("dominionMaxIncomeModifier")
+    if value is None:
+        return
+    overrides = scenario.get("DominionIncomeOverrides")
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > -1:
+        if not isinstance(overrides, dict):
+            overrides = scenario["DominionIncomeOverrides"] = {"DominionMaxIncomeModifier": float(value),
+                                                               "MinIncomeModifier": 0.0}
+        overrides["DominionMaxIncomeModifier"] = float(value)
+    elif value == "scale":
+        if (isinstance(overrides, dict) and overrides.get("DominionMaxIncomeModifier") is not None
+                and source_team_size > 0 and new_team_size > 0):
+            overrides["DominionMaxIncomeModifier"] = scale_dominion_max_income(
+                float(overrides["DominionMaxIncomeModifier"]), source_team_size, new_team_size)
+    else:
+        sys.exit('"dominionMaxIncomeModifier" must be a number above -1 or "scale"')
+
+
 def build(recipe):
     """Apply a recipe (see CustomMaps/MapBuilder.cs for the format) to the dumped source map and write the pack."""
     source, new_id = recipe["source"], recipe["id"]
@@ -250,6 +283,7 @@ def build(recipe):
     add = recipe.get("addSlots", [])
     removed = recipe.get("removePlots", {})
     templates = {}
+    source_team_size = team_size(scenario)
 
     if remap:
         remap_slot_ids(data, remap)
@@ -291,6 +325,8 @@ def build(recipe):
             add_resource(battleplan, suids, point["kind"], float(point["at"][0]), float(point["at"][1]),
                          math.pi if facing == 180 else facing * math.pi / 180.0)
         data["NextSUID"] = next(suids) + 1
+
+    set_dominion_max_income(recipe, scenario, source_team_size, team_size(scenario))
 
     meta = {"source": source, "title": recipe.get("title", new_id), "description": recipe.get("description", "")}
     write_pack(new_id, scenario, battlefield, battleplan, meta, templates)

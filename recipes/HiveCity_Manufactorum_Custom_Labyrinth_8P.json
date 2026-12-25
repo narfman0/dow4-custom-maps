@@ -17,6 +17,8 @@
 
   // every player may pick any of 8 teams (free-for-all needs one team per player)
   "teams": 8,
+  // Dominion income cap per player kept: Patch 2 -0.92 -> -0.94 (team size 3 -> 4)
+  "dominionMaxIncomeModifier": "scale",
 
   // Extra resource points so 8 players get the same share as 6 do on the original (11 -> 15 requisition,
   // 6 -> 8 power). The map is point-symmetric about (92, -92); each pair is one point and its mirror image.

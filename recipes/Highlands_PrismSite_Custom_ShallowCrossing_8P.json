@@ -14,6 +14,8 @@
   "heavyTurrets": ["bdg_adm_turretsmall_cognishvystubber_s1", "bdg_ork_mekgun_megakannon_s1", "bdg_spm_turretsmall_base_s1", "bdg_nec_turretsmall_gaussexterminator_s1"],
   "removePlots": {"buildings": [100, 102], "connectors": [158, 204]},
   "teams": 8,
+  // Dominion income cap per player kept: Patch 2 -0.94 -> -0.955 (team size 3 -> 4)
+  "dominionMaxIncomeModifier": "scale",
   "resources": [
     {"kind": "power_open", "at": [72, 375]},
     {"kind": "power_open", "at": [317, 375], "facing": 180},

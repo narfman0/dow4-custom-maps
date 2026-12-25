@@ -21,6 +21,8 @@
 
   // every player may pick any of 8 teams (free-for-all needs one team per player)
   "teams": 8,
+  // Dominion income cap per player kept: Patch 2 -0.96 -> -0.97 (team size 3 -> 4)
+  "dominionMaxIncomeModifier": "scale",
 
   // The new bases take over a requisition point and a power node that sat between their neighbours. In return
   // each of the six original bases gets one more point close to home: 14 -> 18 requisition, 9 -> 11 power.

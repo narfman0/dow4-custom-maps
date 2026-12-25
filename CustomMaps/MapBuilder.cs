@@ -38,13 +38,22 @@ namespace DoW4CustomMaps
     ///                                                 optional: plots to take out of the base layout, for example
     ///                                                 the building plot a new headquarters stands on
     ///   "teams": 8,                                   optional: number of teams players may choose from
-    ///   "resources": [{"kind": "requisition|power_edge|power_open|power_corner", "at": [x, y], "facing": 180}]
+    ///   "resources": [{"kind": "requisition|power_edge|power_open|power_corner", "at": [x, y], "facing": 180}],
+    ///   "dominionMaxIncomeModifier": "scale"         optional: a number, or "scale" (see below)
     /// }
     ///
     /// addSlots: the new player is a copy of player "like" (starting units, hero, faction choices). "hq" is where the
     /// headquarters goes, "muster" where the hero and starting units appear. turretPlots / heavyTurretPlots are ids
     /// of existing fortification plots nobody owns; they get the starting turrets. Open ground on a map is usually
     /// covered in building plots, so a new headquarters tends to stand on one: list it in removePlots.
+    ///
+    /// dominionMaxIncomeModifier: sets the scenario's DominionIncomeOverrides.DominionMaxIncomeModifier, which decides
+    /// at what Necron scarab coverage Dominion income stops rising (coverage = team's scarab area / battlefield area /
+    /// players in the team; the cap is the base value times 1 + modifier). A number is used as it is. "scale" keeps
+    /// the source map's cap per player: new (1 + m) = old (1 + m) * old team size / new team size, rounded to three
+    /// decimals, where team size = players / teams in use with the default teams (ChosenTeam), before and after the
+    /// recipe's added players. "scale" leaves a map without DominionIncomeOverrides as it is; a number adds the
+    /// section if it is missing. Without the field the source value is copied unchanged.
     /// </summary>
     internal sealed class Recipe
     {
@@ -68,6 +77,13 @@ namespace DoW4CustomMaps
         internal List<NewSlot> AddSlots = new List<NewSlot>();
         internal List<ResourcePoint> Resources = new List<ResourcePoint>();
         internal int Teams;
+
+        /// <summary>"dominionMaxIncomeModifier" as a number (null when absent or "scale").</summary>
+        internal double? DominionMaxIncomeModifier;
+
+        /// <summary>"dominionMaxIncomeModifier": "scale".</summary>
+        internal bool ScaleDominionMaxIncome;
+
         internal List<string> StandardTurrets = new List<string>
         {
             "bdg_spm_turretsmall_base_s1", "bdg_ork_banner_s1", "bdg_nec_turretsmall_gaussexterminator_s1",
@@ -212,6 +228,22 @@ namespace DoW4CustomMaps
                         }
 
                         r.Resources.Add(point);
+                    }
+                }
+
+                if (root.TryGetProperty("dominionMaxIncomeModifier", out var dominion))
+                {
+                    if (dominion.ValueKind == JsonValueKind.Number && dominion.GetDouble() > -1)
+                    {
+                        r.DominionMaxIncomeModifier = dominion.GetDouble();
+                    }
+                    else if (dominion.ValueKind == JsonValueKind.String && dominion.GetString() == "scale")
+                    {
+                        r.ScaleDominionMaxIncome = true;
+                    }
+                    else
+                    {
+                        throw new RecipeException("\"dominionMaxIncomeModifier\" must be a number above -1 or \"scale\"");
                     }
                 }
 
@@ -401,6 +433,7 @@ namespace DoW4CustomMaps
                 }
             }
 
+            var sourceTeamSize = TeamSize(slots);
             if (recipe.AddSlots.Count > 0 || recipe.Teams > 0 || recipe.Resources.Count > 0)
             {
                 long next = 0;
@@ -423,6 +456,8 @@ namespace DoW4CustomMaps
 
                 data["NextSUID"] = JsonValue.Create(suids.Next() + 1);
             }
+
+            SetDominionMaxIncome(recipe, scenario, sourceTeamSize, TeamSize(slots));
 
             scenario["Identifier"] = JsonValue.Create(recipe.Id);
             battlefield["Identifier"] = JsonValue.Create(recipe.Id);
@@ -797,6 +832,51 @@ namespace DoW4CustomMaps
                     slot["AvailableTeams"] = available;
                 }
             }
+        }
+
+        /// <summary>Players per team with the default teams: players / distinct ChosenTeam values.</summary>
+        static double TeamSize(JsonArray slots)
+        {
+            var teams = new HashSet<long>();
+            var players = 0;
+            foreach (var node in slots)
+            {
+                if (node is JsonObject slot && TryInt(slot["BattleSlotId"], out var id) && id >= 1)
+                {
+                    players++;
+                    teams.Add(TryInt(slot["ChosenTeam"], out var team) ? team : -id);
+                }
+            }
+
+            return teams.Count == 0 ? 0 : (double)players / teams.Count;
+        }
+
+        /// <summary>The recipe's "dominionMaxIncomeModifier" (see Recipe).</summary>
+        static void SetDominionMaxIncome(Recipe recipe, JsonObject scenario, double sourceTeamSize, double newTeamSize)
+        {
+            if (recipe.DominionMaxIncomeModifier is double value)
+            {
+                if (!(scenario["DominionIncomeOverrides"] is JsonObject overrides))
+                {
+                    overrides = new JsonObject { ["DominionMaxIncomeModifier"] = JsonValue.Create(value), ["MinIncomeModifier"] = JsonValue.Create(0.0) };
+                    scenario["DominionIncomeOverrides"] = overrides;
+                }
+
+                overrides["DominionMaxIncomeModifier"] = JsonValue.Create(value);
+            }
+            else if (recipe.ScaleDominionMaxIncome && scenario["DominionIncomeOverrides"] is JsonObject existing
+                && existing["DominionMaxIncomeModifier"] != null && sourceTeamSize > 0 && newTeamSize > 0)
+            {
+                var old = Num(existing["DominionMaxIncomeModifier"]);
+                existing["DominionMaxIncomeModifier"] = JsonValue.Create(ScaleDominionMaxIncome(old, sourceTeamSize, newTeamSize));
+            }
+        }
+
+        /// <summary>new (1 + m) = old (1 + m) * old team size / new team size, rounded to 3 decimals (as make_pack.py).</summary>
+        internal static double ScaleDominionMaxIncome(double old, double sourceTeamSize, double newTeamSize)
+        {
+            var scaled = (1.0 + old) * sourceTeamSize / newTeamSize - 1.0;
+            return Math.Round(scaled * 1000.0) / 1000.0;
         }
 
         /// <summary>A neutral, capturable structure spawned at battle start, copied from one the map already has.</summary>

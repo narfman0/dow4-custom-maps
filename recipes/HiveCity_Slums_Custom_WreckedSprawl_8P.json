@@ -16,6 +16,8 @@
   ],
   "removePlots": {"buildings": [226, 57], "connectors": [586, 492, 654], "fortifications": [237, 113, 265, 87]},
   "teams": 8,
+  // Dominion income cap per player kept: Patch 2 -0.89 -> -0.945 (team size 1 -> 2)
+  "dominionMaxIncomeModifier": "scale",
   "resources": [
     {"kind": "power_open", "at": [160, -418]},
     {"kind": "power_open", "at": [-161, 160], "facing": 180},
