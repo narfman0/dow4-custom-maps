@@ -22,6 +22,18 @@ mirrored pairs of extra resource points. A draft is a starting point: build it (
 
 Rules of thumb, measured on the game's own bases: a headquarters has clearance of about 20, no building plot within
 45, no connector plot within 25; resource points sit 25+ from plots and 85+ from each other.
+
+Economy rules of thumb (from the game code), for choosing how many resource points to add:
+- Income is taxed per player slot in brackets. Requisition per minute: 0-300 untaxed, 300-500 -10%, 500-800 -33%,
+  above 800 -66%. Power per minute: 0-90 untaxed, then -10% from 90, -30% from 105, -50% from 120.
+- A fully upgraded requisition post gives 260 requisition per minute: two posts (520) already reach the -33% bracket
+  and a fourth (1040) the -66% one. Aim for 1.5-2.5 requisition points per player on the whole map, and about 2 near
+  each new base.
+- buff_6p_collection (a global buff that cuts requisition income by 50% and power by 67%) is only in the Labyrinth
+  of Steel source map's plan (of all battle plans in the dump); recipes copy it, so maps made from Labyrinth get less
+  from every point.
+- Drafts set "dominionMaxIncomeModifier": "scale", which keeps the Necron Dominion income cap per player when the
+  teams grow (see Recipe in CustomMaps/MapBuilder.cs).
 """
 import itertools
 import json
@@ -409,7 +421,8 @@ def draft(sid, name, title, count, wanted=None, spacing=75, power_clear=26, free
               "title": title, "description": f"Custom map: {title.split(' (')[0]} with {len(slots)} extra bases.",
               "expect": {"configs": "", "baseTemplate": ""}, "addSlots": slots,
               **({"heavyTurrets": heavy} if heavy and set(heavy) != HEAVY else {}),
-              "removePlots": {k: v for k, v in removed.items() if v}, "teams": n + len(slots), "resources": resources}
+              "removePlots": {k: v for k, v in removed.items() if v}, "teams": n + len(slots),
+              "dominionMaxIncomeModifier": "scale", "resources": resources}
     return recipe
 
 

@@ -36,6 +36,8 @@ Eight more maps in the skirmish map list:
 - A skirmish lobby that shows a row for every player. The game draws six rows whatever the map; the plugin adds
   the rest, and the game fills them in like the others (faction, team, colour, AI difficulty). The list scrolls.
 - As many teams to choose from as the map has players.
+- The Necron Dominion income cap is scaled to the bigger teams, so a Necron player reaches it at the same scarab
+  coverage per player as on the original map (see `dominionMaxIncomeModifier` below).
 
 | | |
 |---|---|
@@ -134,6 +136,10 @@ A recipe is a JSON file in `BepInEx/plugins/DoW4CustomMaps/recipes/`. It names a
   usually covered in building plots, so a new headquarters tends to stand on one.
 - `remapSlots` (`{"1": 4, "4": 1}`) makes players trade starting positions.
 - `resources` adds capture points: `requisition`, `power_edge`, `power_open` or `power_corner`.
+- `dominionMaxIncomeModifier` sets the map's Necron Dominion income cap (`DominionIncomeOverrides` in the game's
+  scenario). The game divides a team's scarab coverage by its number of players, so a map whose teams grow keeps the
+  original cap per player with `"scale"`: new (1 + m) = old (1 + m) × old team size / new team size, rounded to
+  three decimals. A number sets the value directly; without the field the original value is kept.
 - `expect` holds fingerprints of the game data the recipe was written for; the plugin warns when they differ.
 
 The full format is documented at the top of [`CustomMaps/MapBuilder.cs`](CustomMaps/MapBuilder.cs), and
@@ -189,8 +195,11 @@ The plugin cannot be built on GitHub's servers, because compiling needs assembli
 | `tools/autorun.sh` | Runs the game unattended on a Linux machine over ssh for testing. |
 | `tools/batchrun.sh` | A queue of such runs for leaving overnight: whole matches, lobby checks, editor checks, draft recipes. |
 | `tools/runcheck.py` | Summarises such a run against the recipe: bases, teams, what the new players built, resource points. |
+| `tools/ticks.py` | Prints the simulation tick timing of such a run (AutoPlay request `"tickStats": true`); runcheck.py includes it. |
 
 The developer tools work on a dump of your own game data in `dumps/`, which is deliberately not in this repository.
+
+Changes not yet in a release are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License and credits
 
