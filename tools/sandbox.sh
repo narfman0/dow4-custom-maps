@@ -13,7 +13,9 @@
 # The program is called DoW4Test.exe, so checks for a running DawnOfWar4.exe do not see it.
 #
 # env (run): WINDOW=1  a normal window instead of headless gamescope
-#            RES=1280x720   WARMUP=1 keeps the shader warmup (9 s)
+#            RES=1280x720   WARMUP=1 keeps the shader warmup (9 s)   QUALITY=low
+# A file <sandbox dir>/picture with lines RES=1920x1080 and QUALITY=medium sets those for the next run only (Steam starts
+# the game, so an environment cannot be handed over); it is removed when read.
 set -euo pipefail
 CMD=${1:?setup, run or stop}; BOX=$(realpath -m "${2:?sandbox dir}"); shift 2
 STEAM=$HOME/.local/share/Steam
@@ -42,16 +44,20 @@ setup)
   ;;
 run)
   G=$BOX/game/DawnOfWar4
+  if [ -f "$BOX/picture" ]; then
+    while IFS== read -r k v; do case "$k=$v" in RES=[0-9]*x[0-9]*) RES=$v ;; QUALITY=low|QUALITY=medium|QUALITY=high) QUALITY=$v ;; esac; done < "$BOX/picture"
+    rm -f "$BOX/picture"
+  fi
   RES=${RES:-1280x720}; W=${RES%x*}; H=${RES#*x}
   [ "${LAUNCHED_BY_STEAM:-0}" = 1 ] || { echo "Steam has to start the game: see steam-wrap.sh"; exit 1; }
   U=$BOX/prefix/pfx/drive_c/users/steamuser/Documents/DawnOfWar4
   mkdir -p "$U"
-  python3 - "$U/dow4test.json" "$W x $H" <<'PY'
+  python3 - "$U/dow4test.json" "$W x $H" "${QUALITY:-low}" <<'PY'
 import json, sys
 s = {"display_resolution": sys.argv[2], "display_fullscreen": "window", "framerate_cap": "none", "v_sync": "off",
      "quality_preset": "custom", "aliasing": "off", "motion_blur": "off", "master_volume": "0"}
 for k in ("texture", "shadow", "vfx", "light", "environment", "dynamic_objects", "postprocessing", "model", "model_preview"):
-    s[k + "_quality"] = "low"
+    s[k + "_quality"] = sys.argv[3]
 json.dump([{"Key": k, "Value": v} for k, v in s.items()], open(sys.argv[1], "w"), indent=2)
 PY
   export STEAM_COMPAT_DATA_PATH=$BOX/prefix STEAM_COMPAT_INSTALL_PATH=$BOX/game WINEDLLOVERRIDES="winhttp=n,b" \
