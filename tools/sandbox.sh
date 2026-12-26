@@ -46,18 +46,20 @@ run)
   G=$BOX/game/DawnOfWar4
   if [ -f "$BOX/picture" ]; then
     while IFS== read -r k v; do case "$k=$v" in RES=[0-9]*x[0-9]*) RES=$v ;; QUALITY=low|QUALITY=medium|QUALITY=high) QUALITY=$v ;; esac; done < "$BOX/picture"
-    rm -f "$BOX/picture"
+    rm -f "$BOX/picture"; EDGE=0
   fi
   RES=${RES:-1280x720}; W=${RES%x*}; H=${RES#*x}
   [ "${LAUNCHED_BY_STEAM:-0}" = 1 ] || { echo "Steam has to start the game: see steam-wrap.sh"; exit 1; }
   U=$BOX/prefix/pfx/drive_c/users/steamuser/Documents/DawnOfWar4
   mkdir -p "$U"
-  python3 - "$U/dow4test.json" "$W x $H" "${QUALITY:-low}" <<'PY'
+  python3 - "$U/dow4test.json" "$W x $H" "${QUALITY:-low}" "${EDGE:-}" <<'PY'
 import json, sys
 s = {"display_resolution": sys.argv[2], "display_fullscreen": "window", "framerate_cap": "none", "v_sync": "off",
      "quality_preset": "custom", "aliasing": "off", "motion_blur": "off", "master_volume": "0"}
 for k in ("texture", "shadow", "vfx", "light", "environment", "dynamic_objects", "postprocessing", "model", "model_preview"):
     s[k + "_quality"] = sys.argv[3]
+if sys.argv[4]:  # picture runs: the idle mouse pointer lies at the screen edge and scrolls the view away
+    s["mouse_edge_scroll_speed"] = sys.argv[4]
 json.dump([{"Key": k, "Value": v} for k, v in s.items()], open(sys.argv[1], "w"), indent=2)
 PY
   export STEAM_COMPAT_DATA_PATH=$BOX/prefix STEAM_COMPAT_INSTALL_PATH=$BOX/game WINEDLLOVERRIDES="winhttp=n,b" \
