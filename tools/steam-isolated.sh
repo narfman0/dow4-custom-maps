@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# Steam for the second test machine, in offline mode and without a network: steam-isolated.sh start|launch|stop
+# Steam for the second test machine, in offline mode and without a network: steam-isolated.sh start|launch|stop [own]
+# stop = every Steam of this user; stop own = only the one without a network, a Steam the player opened meanwhile stays.
 # Without this the Steam on the player's machine sees that this one has the game too, and answers every launch there
 # with a "Steam Remote Play: stream it from ..." prompt instead of starting the game. Turning Remote Play off here is
 # not enough to be sure: Steam goes on announcing itself.
 set -u
-pids() { pgrep -u "$USER" -x steam; }
+ALL=1; [ "${2:-}" = own ] && ALL=0
+pids() {
+  local p n r=1 me; me=$(readlink /proc/self/ns/net)
+  for p in $(pgrep -u "$USER" -x steam); do
+    n=$(readlink "/proc/$p/ns/net"); [ $ALL = 1 ] || { [ -n "$n" ] && [ "$n" != "$me" ]; } || continue
+    echo "$p"; r=0
+  done; return $r
+}
 offline() { sed -i -E "s/(\"(WantsOfflineMode|SkipOfflineModeWarning)\"\s+)\"[01]\"/\1\"$1\"/" ~/.local/share/Steam/config/loginusers.vdf; }
 case "${1:-}" in
 stop)
@@ -29,7 +37,7 @@ start)
       exec setpriv --ambient-caps=-all --inh-caps=-all steam -silent' >/tmp/steam-isolated.log 2>&1 &
   # up = the client has logged its start, not only that a process exists (it can sit behind an error box)
   LOG=~/.local/share/Steam/logs/console_log.txt; N=$(grep -ac 'System startup time' "$LOG")
-  for _ in $(seq 1 60); do sleep 1; [ "$(grep -ac 'System startup time' "$LOG")" -gt "$N" ] && { sleep 5; echo "Steam up, no network"; exit 0; }; done
+  for _ in $(seq 1 60); do sleep 1; [ "$(grep -ac 'System startup time' "$LOG")" -gt "$N" ] && { sleep 5; offline 0; echo "Steam up, no network"; exit 0; }; done   # offline 0: a Steam the player opens now comes up online
   echo "Steam did not start"; tail -5 /tmp/steam-isolated.log; exit 1 ;;
 launch)
   # a plain "steam -applaunch" does not find the isolated Steam and starts a second one, with a network
@@ -38,5 +46,5 @@ launch)
   D=$(tr '\0' '\n' < /proc/"$S"/environ | sed -n 's/^DISPLAY=//p')
   env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin:/usr/sbin LANG=C.UTF-8 DISPLAY="$D" XDG_RUNTIME_DIR="/run/user/$(id -u)" \
     nsenter -t "$S" -U -n --preserve-credentials steam -applaunch 2272360 >/dev/null 2>&1 & ;;
-*) echo "steam-isolated.sh start|launch|stop"; exit 1 ;;
+*) echo "steam-isolated.sh start|launch|stop [own]"; exit 1 ;;
 esac

@@ -20,5 +20,6 @@ seen=0
 # as long as the request allows the match to last, and 10 minutes for start and loading: leaving earlier frees the sandbox under a running game
 LAST=$(python3 -c "import json,sys;print(max(900, int(json.loads(sys.argv[1]).get('maxSeconds', 0)) + 600))" "$2"); END=$((SECONDS + LAST)); i=0
 while [ $SECONDS -lt $END ]; do sleep 1; i=$((i + 1)); if ps -eo args | grep -q '^[A-Z]:.*[D]oW4Test.exe'; then seen=1; elif [ $seen = 1 ]; then break; elif [ "$i" -gt 90 ]; then echo "never started"; grep GameAction ~/.local/share/Steam/logs/console_log.txt | tail -2; break; fi; done
-[ $SECONDS -lt $END ] || echo "STILL RUNNING after $LAST s: the logs below are not complete"
+# hung: it would keep the sandbox busy for everybody
+[ $SECONDS -lt $END ] || { echo "STILL RUNNING after $LAST s: closed by force, the logs below are not complete"; tools/sandbox.sh stop ~/dow4-test/box1; sleep 3; }
 date '+quit %T'; rsync -a "$B/autoplay/" "$O/"; cp ~/dow4-test/box1/prefix/pfx/drive_c/users/steamuser/AppData/LocalLow/KingArt\ GmbH/DawnOfWar4/Player.log "$O/"; cp "$B/LogOutput.log" "$O/"
