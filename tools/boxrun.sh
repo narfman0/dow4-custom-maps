@@ -19,7 +19,7 @@ listed() { grep -qxF "$BOX" "$NEXT" 2>/dev/null; }
 hosted() { ! flock -n "$NEXT.host" true; }      # a steam-wrap.sh is at work and takes new lines
 in_steam() { ps -eo args | grep -q '^[^ ]*/reaper SteamLaunch AppId=2272360 '; }
 up() { ps -eo args | grep '^[A-Z]:.*DoW4Test\.exe' | grep -qF "\\$(basename "$BOX")\\"; }
-# A match can run away with the memory (2026-12-30: loading a save in the middle of a match filled 60 GB in half a minute and took the machine down).
+# A match can run away with the memory (2026-12-30: a stratagem whose force data the game never loads threw on every tick, filled 60 GB in half a minute and took the machine down).
 # A normal one needs 9 to 12 GB. Above BOX_MEM GB, or when the machine has less than 2 GB left, our own game is closed.
 MEM=${BOX_MEM:-$(awk '/^MemTotal/{g = $2 / 1048576 / 2 + 2; print int(g > 20 ? 20 : g)}' /proc/meminfo)}
 too_big() {
