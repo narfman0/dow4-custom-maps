@@ -19,6 +19,14 @@ listed() { grep -qxF "$BOX" "$NEXT" 2>/dev/null; }
 hosted() { ! flock -n "$NEXT.host" true; }      # a steam-wrap.sh is at work and takes new lines
 in_steam() { ps -eo args | grep -q '^[^ ]*/reaper SteamLaunch AppId=2272360 '; }
 up() { ps -eo args | grep '^[A-Z]:.*DoW4Test\.exe' | grep -qF "\\$(basename "$BOX")\\"; }
+# A match can run away with the memory (2026-12-30: loading a save in the middle of a match filled 60 GB in half a minute and took the machine down).
+# A normal one needs 9 to 12 GB. Above BOX_MEM GB, or when the machine has less than 2 GB left, our own game is closed.
+MEM=${BOX_MEM:-$(awk '/^MemTotal/{g = $2 / 1048576 / 2 + 2; print int(g > 20 ? 20 : g)}' /proc/meminfo)}
+too_big() {
+  local r a; r=$(ps -eo rss=,args= | grep -E '^ *[0-9]+ [A-Z]:.*DoW4Test\.exe' | grep -F "\\$(basename "$BOX")\\" | awk '{s += $1} END {print int(s / 1048576)}')
+  a=$(awk '/^MemAvailable/{print int($2 / 1048576)}' /proc/meminfo)
+  [ "$r" -ge "$MEM" ] || { [ "$a" -lt 2 ] && [ "$r" -ge 8 ]; } || return 1
+  echo "MEMORY: the game had $r GB (limit $MEM), $a GB were left on the machine: closed by force at $(date +%T), the logs below are not complete"; }
 unlist; trap unlist EXIT; ( flock 9; echo "$BOX" >> "$NEXT" ) 9>"$NEXT.lock"
 (setsid nohup python3 tools/probe_start.py "$BOX" "$O/probe.txt" >/dev/null 2>&1 &)
 date '+launch %T'
@@ -28,7 +36,7 @@ LAST=$(python3 -c "import json,sys;print(max(900, int(json.loads(sys.argv[1]).ge
 while [ $SECONDS -lt $END ]; do
   # Steam ignores a start while it still counts the game as running, so ask again as long as nobody has taken our line
   if [ $seen = 0 ] && listed && ! hosted && ! in_steam && [ $((SECONDS - asked)) -ge 15 ]; then tools/steam-isolated.sh launch || exit 1; asked=$SECONDS; fi
-  sleep 1; i=$((i + 1)); if up; then seen=1; elif [ $seen = 1 ]; then break; elif [ "$i" -gt 90 ]; then echo "never started"; grep GameAction ~/.local/share/Steam/logs/console_log.txt | tail -2; break; fi
+  sleep 1; i=$((i + 1)); if up; then seen=1; if too_big; then tools/sandbox.sh stop "$BOX" 2>/dev/null; sleep 3; break; fi; elif [ $seen = 1 ]; then break; elif [ "$i" -gt 90 ]; then echo "never started"; grep GameAction ~/.local/share/Steam/logs/console_log.txt | tail -2; break; fi
 done
 # hung: it would keep the sandbox busy for everybody
 [ $SECONDS -lt $END ] || { echo "STILL RUNNING after $LAST s: closed by force, the logs below are not complete"; tools/sandbox.sh stop "$BOX" 2>/dev/null; sleep 3; }

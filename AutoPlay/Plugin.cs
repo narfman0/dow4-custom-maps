@@ -1098,6 +1098,11 @@ namespace DoW4AutoPlay
                             Camera.LerpToRotation(float.Parse(parts[1], CultureInfo.InvariantCulture), 0f, null, true);
                             Note("cmd yaw done");
                         }
+                        else if (parts[0] == "pace" && parts.Length > 1) // "pace normal", "pace fast": only in a run with "speed"
+                        {
+                            _askedNormal = parts[1] == "normal";
+                            Note("cmd pace " + parts[1]);
+                        }
                         else if (parts[0] == "quit")
                         {
                             Go(Phase.Quitting, "asked to quit");
@@ -1141,6 +1146,7 @@ namespace DoW4AutoPlay
         static bool _uncapped;
         static long _ticksAtStart;
         static int _speedIndex = -1;
+        static bool _askedNormal;
         static double _nextSpeedCheck, _speedNote, _playTime;
         static int _framesSinceNote;
         static double _gameSinceNote;
@@ -1236,7 +1242,7 @@ namespace DoW4AutoPlay
         static void KeepSpeed(double now)
         {
             _framesSinceNote++;
-            var slow = false;
+            var slow = _askedNormal;
             foreach (var s in Slow)
             {
                 slow |= Played(now) >= s.From && Played(now) < s.To;
@@ -1452,7 +1458,7 @@ namespace DoW4AutoPlay
 
             if (now > _nextPoll)
             {
-                _nextPoll = now + 1;
+                _nextPoll = now + 0.25;
                 PollCommands();
             }
 
