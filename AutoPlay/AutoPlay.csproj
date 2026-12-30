@@ -38,6 +38,8 @@
     <Reference Include="$(RefDir)/interop/KingArt.RTSCamera.Public.dll" Private="false" />
     <Reference Include="$(RefDir)/interop/Assembly-CSharp.dll" Private="false" />
     <Reference Include="$(RefDir)/interop/KingArt.Ui.Public.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/KingArt.GameLib.Public.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/KingArt.CommandStream.Public.dll" Private="false" />
     <Reference Include="$(RefDir)/interop/UnityEngine.CoreModule.dll" Private="false" />
   </ItemGroup>
   <Target Name="ValidateRefDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(RefDir)' == ''">

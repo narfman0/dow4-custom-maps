@@ -54,8 +54,11 @@ namespace DoW4AutoPlay
     ///                              screen is there instead of after fixed waits
     ///     "speed": 5,              game speed once the battle runs, one of the game's own steps (0.1 0.5 0.7 0.8 0.9
     ///                              1 1.25 2 5); "seconds" and "viewsAt" then count game time, "maxSeconds" real time.
-    ///                              The simulation does at most one tick (1/16 s) per frame, so late in a big match 5
-    ///                              gives about 3; the log's "speed:" lines say what it really was
+    ///                              The log's "speed:" lines say what it really was
+    ///     "slow": [[120, 135]],    with "speed": game speed 1 between these seconds of play (pictures and films of moves)
+    ///     "ticksPerFrame": 8,      the game does at most one simulation tick (1/16 s) per frame and drops the rest of the
+    ///                              time, so in a big match speed 5 was really 2. This makes up for it with more ticks in
+    ///                              the same frame, the same ticks as ever. Default 8 with "speed", 1 without
     ///     "tickStats": true }      time every simulation tick (Battle.ComputeTick) and write a summary every 30 s
     ///                              and at quit to ticks.tsv (median / p95 / max ms, ticks over the 62.5 ms budget)
     ///
@@ -120,6 +123,15 @@ namespace DoW4AutoPlay
                 Run.ViewBack = r.TryGetProperty("viewBack", out var vb) ? (float)vb.GetDouble() : 26f;
                 Run.Fast = r.TryGetProperty("fast", out var fa) && fa.GetBoolean();
                 Run.Speed = r.TryGetProperty("speed", out var sp) ? sp.GetDouble() : 1;
+                Run.TicksPerFrame = r.TryGetProperty("ticksPerFrame", out var tf) ? Math.Max(1, tf.GetInt32()) : Run.Speed != 1 ? 8 : 1;
+                if (r.TryGetProperty("slow", out var slow))
+                {
+                    foreach (var span in slow.EnumerateArray())
+                    {
+                        Run.Slow.Add((span[0].GetDouble(), span[1].GetDouble()));
+                    }
+                }
+
                 Run.TickStatsWanted = r.TryGetProperty("tickStats", out var ts) && ts.GetBoolean();
                 if (r.TryGetProperty("views", out var views))
                 {
@@ -171,6 +183,22 @@ namespace DoW4AutoPlay
             if (Run.TickStatsWanted || Run.Speed != 1) // the tick count is the clock of a fast match
             {
                 TickStats.Install(h, dir);
+            }
+
+            if (Run.TicksPerFrame > 1)
+            {
+                try
+                {
+                    h.Patch(AccessTools.Method(typeof(KingArt.GameLib.Game), "Update", new[] { typeof(float) }),
+                        prefix: new HarmonyMethod(typeof(Run), nameof(Run.MoreTicks)));
+                    h.Patch(AccessTools.Method(typeof(KingArt.BattleLib.BattleView), "Interpolate"),
+                        prefix: new HarmonyMethod(typeof(Run), nameof(Run.PoseOnce)));
+                }
+                catch (Exception e)
+                {
+                    Run.TicksPerFrame = 1;
+                    Run.Note("could not hook Game.Update or BattleView.Interpolate, so one tick per frame: " + e.Message);
+                }
             }
 
             if (Run.Fast)
@@ -382,6 +410,9 @@ namespace DoW4AutoPlay
         internal static double EndingGrace = 25;
         internal static bool EditorSave, EditorClose, EditorEdit, UntilFinished, TickStatsWanted, Fast;
         internal static double Speed = 1;
+        internal static readonly List<(double From, double To)> Slow = new List<(double, double)>();
+        static bool _slowNow;
+        internal static int TicksPerFrame = 1;
         static double _finishedAt = -1;
         static double _endingSince = -1;
         static string _lastScreen;
@@ -1142,11 +1173,82 @@ namespace DoW4AutoPlay
             }
         }
 
+        const float TickLength = 1f / 16f;
+        const long MostMs = 150; // of ticks in one frame
+        static bool _inMore;
+        static int _tickErrors;
+
+        static float _notPosed;
+
+        /// <summary>LocalCommandHandler.Update cuts the frame's time down to one tick, so the rest is played here, tick by tick,
+        /// before the game's own one. The hook sits on its caller: that function starts with a conditional jump, which a hook
+        /// does not survive. As in the game's catching up online, units are posed once a frame, after the last tick (posing after
+        /// each one filled the log with beams that were not there yet).</summary>
+        public static void MoreTicks(KingArt.GameLib.Game __instance, float __0)
+        {
+            if (_inMore || _phase != Phase.Running || _tickErrors > 3)
+            {
+                return;
+            }
+
+            _inMore = true;
+            try
+            {
+                var from = System.Diagnostics.Stopwatch.GetTimestamp();
+                var left = __0 - TickLength;
+                for (var n = 1; n < TicksPerFrame && left > 0.0001f; n++, left -= TickLength)
+                {
+                    if ((System.Diagnostics.Stopwatch.GetTimestamp() - from) * 1000 / System.Diagnostics.Stopwatch.Frequency > MostMs)
+                    {
+                        break;
+                    }
+
+                    __instance.Update(Math.Min(left, TickLength));
+                }
+            }
+            catch (Exception e)
+            {
+                _tickErrors++;
+                Note("more ticks per frame: " + e.Message);
+            }
+            finally
+            {
+                _inMore = false;
+            }
+        }
+
+        /// <summary>BattleView.Interpolate(frameProgress, deltaTime): not between the ticks of one frame; the last gets all the time.</summary>
+        public static bool PoseOnce(ref float __1)
+        {
+            if (_inMore)
+            {
+                _notPosed += __1;
+                return false;
+            }
+
+            __1 += _notPosed;
+            _notPosed = 0;
+            return true;
+        }
+
         /// <summary>Keeps the asked game speed (the game sets its own back at the start of a battle) and logs every
         /// 30 s how fast the game really ran.</summary>
         static void KeepSpeed(double now)
         {
             _framesSinceNote++;
+            var slow = false;
+            foreach (var s in Slow)
+            {
+                slow |= Played(now) >= s.From && Played(now) < s.To;
+            }
+
+            if (slow != _slowNow)
+            {
+                _slowNow = slow;
+                _speedIndex = -1;
+                _nextSpeedCheck = 0;
+            }
+
             if (now > _nextSpeedCheck)
             {
                 _nextSpeedCheck = now + 0.5;
@@ -1156,7 +1258,8 @@ namespace DoW4AutoPlay
                     var all = scale.PossibleTimeScales;
                     for (var i = 0; i < all.Length; i++)
                     {
-                        if (_speedIndex < 0 || Math.Abs(all[i] - Speed) < Math.Abs(all[_speedIndex] - Speed))
+                        var wanted = slow ? 1 : Speed;
+                        if (_speedIndex < 0 || Math.Abs(all[i] - wanted) < Math.Abs(all[_speedIndex] - wanted))
                         {
                             _speedIndex = i;
                         }
@@ -1290,6 +1393,19 @@ namespace DoW4AutoPlay
             }
 
             return look != null && now - _lobbyLookSince > 2;
+        }
+
+        static bool LobbyCanStart()
+        {
+            try
+            {
+                var setup = Setup.CurrentSetup;
+                return setup != null && setup.SetupSlots != null && setup.SetupSlots.Count > 0 && Setup.IsReadyToStartGame(out _);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public static void Tick()
@@ -1502,7 +1618,8 @@ namespace DoW4AutoPlay
 
                         Navigate("ScenarioSetup", new KingArt.UI.ViewModels.ScenarioSetupViewModelPayload(scenario, field));
                     }
-                    else if (_lobbyStep == 3 && ((screen == "ScenarioSetup" && (Fast ? LobbySettled(now) : waited > 8)) || waited > Pause(30, 10)))
+                    // after a fast start the player rows never come (see LobbyReady), so a lobby that is ready is enough
+                    else if (_lobbyStep == 3 && ((screen == "ScenarioSetup" && (Fast ? LobbySettled(now) || (waited > 3 && _lobbyLook == null && LobbyCanStart()) : waited > 8)) || waited > Pause(30, 10)))
                     {
                         _lobbyStep = 4;
                         Shot("lobby");
@@ -1640,7 +1757,7 @@ namespace DoW4AutoPlay
                         Note("no result screen " + EndingGrace + " s after the end of the match: taking it as finished");
                     }
 
-                    if (UntilFinished && _finishedAt > 0 && now - _finishedAt > Pause(25, 8))
+                    if (UntilFinished && _finishedAt > 0 && now - _finishedAt > Pause(25, 3))
                     {
                         Shot("finished");
                         Go(Phase.Quitting, "the match is over");
