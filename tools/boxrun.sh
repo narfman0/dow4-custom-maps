@@ -1,25 +1,35 @@
 #!/usr/bin/env bash
-# One run of the sandbox ~/dow4-test/box1 on this machine, without a window; waits for the game to quit and leaves the
+# One run of the sandbox ~/dow4-test/box1 (or env DOW4_BOX) on this machine, without a window; waits for the game to quit and leaves the
 # logs and shots in ~/dow4-test/runs/<name>:   tools/boxrun.sh <name> '<AutoPlay request json>'
+# Runs in two different sandboxes may overlap: Steam starts a game only once, so the second is started by the first one's steam-wrap.sh.
 # Before the first run: tools/steam-isolated.sh start. Faction packs go in the sandbox's own plugins/DoW4Factions.
 # With Steam offline the lobby makes its player rows late: put a pack in a slot whose recipe faction is its donor
 # (Eldar on HiveCity_Manufactorum_Custom_OrkTest_6P: LobbySlots = 3:eld), or the match crashes while loading.
 cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
 MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-NAME=$1; O=~/dow4-test/runs/$NAME; B=~/dow4-test/box1/game/DawnOfWar4/BepInEx; mkdir -p "$O" "$B/plugins/DoW4CustomMaps/maps"
+BOX=${DOW4_BOX:-$HOME/dow4-test/box1}; NAME=$1; O=~/dow4-test/runs/$NAME; B=$BOX/game/DawnOfWar4/BepInEx; mkdir -p "$O" "$B/plugins/DoW4CustomMaps/maps"
 cp build/AutoPlay/DoW4AutoPlay.dll "$B/plugins/DoW4AutoPlay/"; rsync -a "$MAIN/packs/" "$B/plugins/DoW4CustomMaps/maps/"
 P=$(pgrep -u "$USER" -x plasmashell | head -1)
 while IFS= read -r l; do export "${l?}"; done < <(tr '\0' '\n' < /proc/"$P"/environ | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|XAUTHORITY)=')
 env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH kscreen-doctor --dpms on >/dev/null 2>&1
 rm -rf "$B/autoplay/shots" "$B"/autoplay/{autoplay.log,status.json,ticks.tsv}; printf '%s' "$2" > "$B/autoplay/request.json"
-mkdir -p ~/.config/dow4-test; echo ~/dow4-test/box1 > ~/.config/dow4-test/next
-(setsid nohup python3 tools/probe_start.py ~/dow4-test/box1 "$O/probe.txt" >/dev/null 2>&1 &)
+NEXT=~/.config/dow4-test/next; mkdir -p ~/.config/dow4-test
+unlist() { ( flock 9; [ ! -e "$NEXT" ] || sed -i "\\#^$BOX\$#d" "$NEXT" ) 9>"$NEXT.lock"; }
+listed() { grep -qxF "$BOX" "$NEXT" 2>/dev/null; }
+hosted() { ! flock -n "$NEXT.host" true; }      # a steam-wrap.sh is at work and takes new lines
+in_steam() { ps -eo args | grep -q '^[^ ]*/reaper SteamLaunch AppId=2272360 '; }
+up() { ps -eo args | grep '^[A-Z]:.*DoW4Test\.exe' | grep -qF "\\$(basename "$BOX")\\"; }
+unlist; trap unlist EXIT; ( flock 9; echo "$BOX" >> "$NEXT" ) 9>"$NEXT.lock"
+(setsid nohup python3 tools/probe_start.py "$BOX" "$O/probe.txt" >/dev/null 2>&1 &)
 date '+launch %T'
-tools/steam-isolated.sh launch || exit 1
-seen=0
+seen=0; asked=-99
 # as long as the request allows the match to last, and 10 minutes for start and loading: leaving earlier frees the sandbox under a running game
 LAST=$(python3 -c "import json,sys;print(max(900, int(json.loads(sys.argv[1]).get('maxSeconds', 0)) + 600))" "$2"); END=$((SECONDS + LAST)); i=0
-while [ $SECONDS -lt $END ]; do sleep 1; i=$((i + 1)); if ps -eo args | grep -q '^[A-Z]:.*[D]oW4Test.exe'; then seen=1; elif [ $seen = 1 ]; then break; elif [ "$i" -gt 90 ]; then echo "never started"; grep GameAction ~/.local/share/Steam/logs/console_log.txt | tail -2; break; fi; done
+while [ $SECONDS -lt $END ]; do
+  # Steam ignores a start while it still counts the game as running, so ask again as long as nobody has taken our line
+  if [ $seen = 0 ] && listed && ! hosted && ! in_steam && [ $((SECONDS - asked)) -ge 15 ]; then tools/steam-isolated.sh launch || exit 1; asked=$SECONDS; fi
+  sleep 1; i=$((i + 1)); if up; then seen=1; elif [ $seen = 1 ]; then break; elif [ "$i" -gt 90 ]; then echo "never started"; grep GameAction ~/.local/share/Steam/logs/console_log.txt | tail -2; break; fi
+done
 # hung: it would keep the sandbox busy for everybody
-[ $SECONDS -lt $END ] || { echo "STILL RUNNING after $LAST s: closed by force, the logs below are not complete"; tools/sandbox.sh stop ~/dow4-test/box1; sleep 3; }
-date '+quit %T'; rsync -a "$B/autoplay/" "$O/"; cp ~/dow4-test/box1/prefix/pfx/drive_c/users/steamuser/AppData/LocalLow/KingArt\ GmbH/DawnOfWar4/Player.log "$O/"; cp "$B/LogOutput.log" "$O/"
+[ $SECONDS -lt $END ] || { echo "STILL RUNNING after $LAST s: closed by force, the logs below are not complete"; tools/sandbox.sh stop "$BOX" 2>/dev/null; sleep 3; }
+date '+quit %T'; rsync -a "$B/autoplay/" "$O/"; cp "$BOX"/prefix/pfx/drive_c/users/steamuser/AppData/LocalLow/KingArt\ GmbH/DawnOfWar4/Player.log "$O/"; cp "$B/LogOutput.log" "$O/"

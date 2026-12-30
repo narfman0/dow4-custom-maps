@@ -7,7 +7,7 @@ def pid():
     for p in glob.glob('/proc/[0-9]*'):
         try:
             c=open(p+'/cmdline').read()
-            if 'DoW4Test.exe' in c and c[1:2]==':' and 'steam.exe' not in c.split(chr(0))[0]: return p[6:]
+            if 'DoW4Test.exe' in c and '\\'+os.path.basename(BOX)+'\\' in c and c[1:2]==':' and 'steam.exe' not in c.split(chr(0))[0]: return p[6:]
         except OSError: pass
 old=pid(); out=open(sys.argv[2],'w',buffering=1)
 def w(*a): print(f'{time.time():.2f}',*a,file=out)
