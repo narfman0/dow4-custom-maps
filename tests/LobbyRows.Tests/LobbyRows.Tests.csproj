@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Tests for CustomMaps/LobbyRows.cs. It uses no game types and is compiled in directly,
+  <!-- Tests for CustomMaps/LobbyRows.cs and ScrollMemory.cs. They use no game types and are compiled in directly,
        so the game's assemblies are not needed. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -17,5 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../CustomMaps/LobbyRows.cs" />
+    <Compile Include="../../CustomMaps/ScrollMemory.cs" />
   </ItemGroup>
 </Project>

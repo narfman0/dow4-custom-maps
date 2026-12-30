@@ -4,6 +4,8 @@ Changes since the last release (v0.4.1). Release notes for published versions ar
 
 ## Unreleased
 
+- Lobby: on maps with more than six slots the player list keeps its scroll position. Opening a slot menu or adding an
+  AI sent it back to the top. Setting `FixLobbyScroll` in `[Lobby]`, on by default.
 - Necron Dominion income: recipes take an optional `dominionMaxIncomeModifier` (a number, or `"scale"`), which sets
   the scenario's `DominionIncomeOverrides.DominionMaxIncomeModifier`. The game divides a team's scarab coverage by
   its number of players, so the copied value capped Necron Dominion income too early on maps whose teams grew. All

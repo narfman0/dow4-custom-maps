@@ -34,6 +34,8 @@
     <Reference Include="$(RefDir)/interop/Assembly-CSharp.dll" Private="false" />
     <Reference Include="$(RefDir)/interop/Dow4.Application.Interface.dll" Private="false" />
     <Reference Include="$(RefDir)/interop/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(RefDir)/interop/UnityEngine.UIModule.dll" Private="false" />
   </ItemGroup>
   <Target Name="ValidateRefDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(RefDir)' == ''">
     <Error Text="Set -p:RefDir=... to a folder holding the game's BepInEx core/ and interop/ folders." />

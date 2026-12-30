@@ -40,6 +40,7 @@ namespace DoW4CustomMaps
         internal static ConfigEntry<bool> Diagnostics;
         internal static ConfigEntry<bool> FixLobbyRows;
         internal static ConfigEntry<bool> FixLobbyMenus;
+        internal static ConfigEntry<bool> FixLobbyScroll;
 
         public override void Load()
         {
@@ -52,6 +53,8 @@ namespace DoW4CustomMaps
                 "Keep lobby rows beyond the sixth between refreshes instead of rebuilding them (stops rows 7 and 8 flickering). Turn off for the old behaviour.");
             FixLobbyMenus = Config.Bind("Lobby", "FixLobbyMenus", true,
                 "Keep the players panel open while a slot menu or dropdown on a map with more than six slots is open, so menus that open below the panel (row 8) can be clicked. Turn off for the old behaviour.");
+            FixLobbyScroll = Config.Bind("Lobby", "FixLobbyScroll", true,
+                "Only your own scrolling moves the lobby list on a map with more than six slots; opening a slot menu, adding an AI or a player joining no longer sends it to the top. Turn off for the old behaviour.");
             Diag.Dir = Path.Combine(Paths.BepInExRootPath, "dumps", "CustomMaps");
             Directory.CreateDirectory(Diag.Dir);
             File.WriteAllText(Diag.LogPath, "");
@@ -96,6 +99,25 @@ namespace DoW4CustomMaps
             Patch(h, typeof(KingArt.UI.ViewModels.PartyLobbyViewModel), "RefreshPlayerSlots", nameof(Hooks.LobbyRowsPrefix), nameof(Hooks.LobbyRowsPostfix));
             // Keep the players panel open while a row menu is open; rows 7+ open their menus below it.
             Patch(h, typeof(KingArt.UI.ViewModels.PartyLobbyViewModel), "IsChangingPlayerColor", null, nameof(Hooks.KeepMenusOpenPostfix));
+            if (FixLobbyScroll.Value)
+            {
+                try
+                {
+                    LobbyScrollKeeper.Instance = AddComponent<LobbyScrollKeeper>();
+                    LobbyScrollKeeper.Instance.enabled = false;
+                }
+                catch (Exception e)
+                {
+                    Diag.Log("could not create lobby scroll keeper: " + e);
+                }
+
+                // These five run only on actual scroll input, never on layout changes or slot menus.
+                Patch(h, typeof(UnityEngine.UI.ScrollRect), "OnScroll", nameof(Hooks.PlayerScrollPrefix), null);
+                Patch(h, typeof(UnityEngine.UI.ScrollRect), "OnDrag", nameof(Hooks.PlayerScrollPrefix), null);
+                Patch(h, typeof(UnityEngine.UI.Scrollbar), "OnPointerDown", nameof(Hooks.PlayerScrollPrefix), null);
+                Patch(h, typeof(UnityEngine.UI.Scrollbar), "OnDrag", nameof(Hooks.PlayerScrollPrefix), null);
+                Patch(h, typeof(UnityEngine.UI.Scrollbar), "OnMove", nameof(Hooks.PlayerScrollPrefix), null);
+            }
 
             if (Maps.Files.Count > 0)
             {
@@ -874,6 +896,9 @@ namespace DoW4CustomMaps
                 var service = __instance._gameSetupService;
                 var setup = service == null ? null : service.CurrentSetup;
                 var rows = __instance._playerSlots;
+                var wanted = setup != null && rows != null
+                    && LobbyRows.ShouldTakeOver(setup.SetupType == Assets.Code.GameSetupType.TLS, setup.VisibleSlots);
+                LobbyScrollKeeper.OnRefresh(rows == null ? IntPtr.Zero : rows.Pointer, wanted);
                 if (setup == null || rows == null || setup.SetupType == Assets.Code.GameSetupType.TLS)
                 {
                     return;
@@ -895,6 +920,12 @@ namespace DoW4CustomMaps
             {
                 Diag.LogFew("lobby-error", e.ToString(), 5);
             }
+        }
+
+        /// <summary>Records actual scroll input; layout changes and slot menus do not call this prefix.</summary>
+        public static void PlayerScrollPrefix()
+        {
+            LobbyScrollKeeper.PlayerScrolled();
         }
 
         public static void FileExistsPostfix(string path, ref bool __result)
