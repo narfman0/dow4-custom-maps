@@ -64,6 +64,8 @@ json.dump([{"Key": k, "Value": v} for k, v in s.items()], open(sys.argv[1], "w")
 PY
   export STEAM_COMPAT_DATA_PATH=$BOX/prefix STEAM_COMPAT_INSTALL_PATH=$BOX/game WINEDLLOVERRIDES="winhttp=n,b" \
     DXVK_LOG_LEVEL=none
+  # what only this machine needs (shell lines with export), e.g. WINE_CPU_TOPOLOGY on a CPU with two cores
+  if [ -f ~/.config/dow4-test/env ]; then . ~/.config/dow4-test/env; fi
   # the links point outside the sandbox: the container has to see their targets
   MOUNTS=$(find "$BOX/game" -maxdepth 2 -type l -exec readlink -f {} \; | sort -u | tr '\n' ':')
   export STEAM_COMPAT_MOUNTS=${STEAM_COMPAT_MOUNTS:-}:$MOUNTS

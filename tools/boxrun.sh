@@ -9,8 +9,7 @@ cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
 MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 BOX=${DOW4_BOX:-$HOME/dow4-test/box1}; NAME=$1; O=~/dow4-test/runs/$NAME; B=$BOX/game/DawnOfWar4/BepInEx; mkdir -p "$O" "$B/plugins/DoW4CustomMaps/maps"
 cp build/AutoPlay/DoW4AutoPlay.dll "$B/plugins/DoW4AutoPlay/"; rsync -a "$MAIN/packs/" "$B/plugins/DoW4CustomMaps/maps/"
-P=$(pgrep -u "$USER" -x plasmashell | head -1)
-while IFS= read -r l; do export "${l?}"; done < <(tr '\0' '\n' < /proc/"$P"/environ | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|XAUTHORITY)=')
+. tools/screen-env.sh
 env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH kscreen-doctor --dpms on >/dev/null 2>&1
 rm -rf "$B/autoplay/shots" "$B"/autoplay/{autoplay.log,status.json,ticks.tsv}; printf '%s' "$2" > "$B/autoplay/request.json"
 NEXT=~/.config/dow4-test/next; mkdir -p ~/.config/dow4-test

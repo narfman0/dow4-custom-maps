@@ -20,14 +20,14 @@ stop)
   for _ in $(seq 1 25); do pids >/dev/null || break; sleep 1; done
   for p in $(pids); do kill -KILL "$p"; done; sleep 1
   if pids >/dev/null; then echo "Steam still runs"; exit 1; fi
+  systemctl --user stop dow4-screen 2>/dev/null      # the virtual screen of a machine without a desktop
   offline 0; rm -f ~/.config/dow4-test/next; rm -rf "/run/user/$(id -u)"/dow4-x11.*
   echo "Steam closed; the next normal start is online again" ;;
 start)
   pids >/dev/null && { echo "Steam runs already: stop it first"; exit 1; }
   offline 1
-  P=$(pgrep -u "$USER" -x plasmashell | head -1)
-  while IFS= read -r l; do export "${l?}"; done < <(tr '\0' '\n' < /proc/"$P"/environ | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|XAUTHORITY)=')
-  setsid nohup env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin:/usr/sbin LANG=C.UTF-8 DISPLAY="$DISPLAY" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" XAUTHORITY="${XAUTHORITY:-}" \
+  . "$(dirname "$(readlink -f "$0")")/screen-env.sh"
+  setsid nohup env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin:/usr/sbin LANG=C.UTF-8 DISPLAY="$DISPLAY" ${WAYLAND_DISPLAY:+WAYLAND_DISPLAY="$WAYLAND_DISPLAY"} XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
     unshare --user --map-current-user --keep-caps --net --mount sh -c '
       ip link set lo up
       # gamescope wants the X socket folder to be its own or root'"'"'s; in here the real one is nobody'"'"'s
