@@ -14,6 +14,9 @@ API, sets its own "not initialized" flag and plays.
   unwrap_dow4.py build <out exe>     write the unwrapped exe of the installed game build into <out exe>
   unwrap_dow4.py check <exe>         exit 0 when <exe> is the unwrapped exe of the installed build
 
+The shipped exe is looked for in env DOW4_GAME_EXE (boxrun.sh names the one its sandbox was made from), then in
+~/dow4-test/game, then in the Steam folder.
+
 boxrun.sh with DIRECT=1 in the environment uses it (sandbox exe swapped for the run, put back afterwards).
 The unwrapped exe is a modified copy of the game's own program: it stays on the test machine, goes into no
 repository, zip or release. After a game update the dump has to be made once more (the code changes with
@@ -22,7 +25,8 @@ every build): one ordinary Steam-started run with `dump` waiting beside it.
 import hashlib, os, re, struct, subprocess, sys, time
 
 EXE = 'DoW4Test.exe'                                   # the sandbox's name for the game exe (sandbox.sh)
-GAME_EXE = os.path.expanduser('~/dow4-test/game/DawnOfWar4/DawnOfWar4.exe')
+_PLACES = [os.path.expanduser(p + '/DawnOfWar4/DawnOfWar4.exe') for p in ('~/dow4-test/game', '~/.local/share/Steam/steamapps/common/DawnOfWar4')]
+GAME_EXE = os.environ.get('DOW4_GAME_EXE') or next((p for p in _PLACES if os.path.exists(p)), _PLACES[0])
 CACHE = os.path.expanduser('~/.cache/dow4-unwrap')
 # The program's own entry point, found and verified by runs that reached the game without Steam. Per game build
 # (first 16 hex digits of the shipped exe's sha256). Other values tried for build 27447005: 0x1f5c hangs at start.

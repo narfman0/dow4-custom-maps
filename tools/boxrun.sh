@@ -27,16 +27,19 @@ too_big() {
   a=$(awk '/^MemAvailable/{print int($2 / 1048576)}' /proc/meminfo)
   [ "$r" -ge "$MEM" ] || { [ "$a" -lt 2 ] && [ "$r" -ge 8 ]; } || return 1
   echo "MEMORY: the game had $r GB (limit $MEM), $a GB were left on the machine: closed by force at $(date +%T), the logs below are not complete"; }
-unlist; trap unlist EXIT; ( flock 9; echo "$BOX" >> "$NEXT" ) 9>"$NEXT.lock"
+# only for a run through Steam: a steam-wrap.sh at work for another sandbox would start a DIRECT run a second time
+unlist; trap unlist EXIT; [ -n "${DIRECT:-}" ] || ( flock 9; echo "$BOX" >> "$NEXT" ) 9>"$NEXT.lock"
 # DIRECT=1: without Steam. The sandbox's exe is the game's own program without Valve's wrapper (tools/unwrap_dow4.py),
 # which starts by hand; the game finds no Steam API and plays. No Steam client, no launch dialog, several runs side
-# by side as the graphics memory allows. The shipped exe goes back into the sandbox when this run ends.
+# by side as the graphics memory allows. Like the Steam of the other runs it has no network (no-net.sh). The shipped exe is the
+# one of the game folder this sandbox was made from; it goes back into the sandbox when this run ends.
 if [ -n "${DIRECT:-}" ]; then
-  S=$HOME/.local/share/Steam; U=$HOME/dow4-test/unwrap; mkdir -p "$U"
-  python3 tools/unwrap_dow4.py build "$U/DoW4Test.exe" || exit 2
-  cp "$U/DoW4Test.exe" "$BOX/game/DawnOfWar4/DoW4Test.exe"
-  trap 'unlist; cp "$HOME/dow4-test/game/DawnOfWar4/DawnOfWar4.exe" "$BOX/game/DawnOfWar4/DoW4Test.exe"' EXIT
-  LAUNCHED_BY_STEAM=1 DIRECT=1 tools/sandbox.sh run "$BOX" "$S/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point" --verb=waitforexitandrun -- "$S/steamapps/common/Proton - Experimental/proton" waitforexitandrun "$HOME/dow4-test/game/DawnOfWar4/DawnOfWar4.exe" > "$BOX/run.log" 2>&1 &
+  S=$HOME/.local/share/Steam; EXE=$BOX/game/DawnOfWar4/DoW4Test.exe
+  DOW4_GAME_EXE=$(dirname "$(readlink -f "$BOX/game/DawnOfWar4/DoW4Test_Data")")/DawnOfWar4.exe; export DOW4_GAME_EXE
+  [ -f "$DOW4_GAME_EXE" ] || { echo "DIRECT=1: no game exe at $DOW4_GAME_EXE"; exit 2; }
+  trap 'unlist; cp "$DOW4_GAME_EXE" "$EXE"' EXIT
+  python3 tools/unwrap_dow4.py build "$EXE" || exit 2
+  LAUNCHED_BY_STEAM=1 DIRECT=1 tools/no-net.sh tools/sandbox.sh run "$BOX" "$S/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point" --verb=waitforexitandrun -- "$S/steamapps/common/Proton - Experimental/proton" waitforexitandrun "$DOW4_GAME_EXE" > "$BOX/run.log" 2>&1 &
   sleep 2
 fi
 (setsid nohup python3 tools/probe_start.py "$BOX" "$O/probe.txt" >/dev/null 2>&1 &)
