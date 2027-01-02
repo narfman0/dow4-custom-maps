@@ -2,6 +2,7 @@
 # One run of the sandbox ~/dow4-test/box1 (or env DOW4_BOX) on this machine, without a window; waits for the game to quit and leaves the
 # logs and shots in ~/dow4-test/runs/<name>:   tools/boxrun.sh <name> '<AutoPlay request json>'
 # Runs in two different sandboxes may overlap: Steam starts a game only once, so the second is started by the first one's steam-wrap.sh.
+# With DIRECT=1 in the environment the run needs no Steam: tools/unwrap_dow4.py (see there).
 # Before the first run: tools/steam-isolated.sh start. Faction packs go in the sandbox's own plugins/DoW4Factions.
 # With Steam offline the lobby makes its player rows late: put a pack in a slot whose recipe faction is its donor
 # (Eldar on HiveCity_Manufactorum_Custom_OrkTest_6P: LobbySlots = 3:eld), or the match crashes while loading.
@@ -27,6 +28,17 @@ too_big() {
   [ "$r" -ge "$MEM" ] || { [ "$a" -lt 2 ] && [ "$r" -ge 8 ]; } || return 1
   echo "MEMORY: the game had $r GB (limit $MEM), $a GB were left on the machine: closed by force at $(date +%T), the logs below are not complete"; }
 unlist; trap unlist EXIT; ( flock 9; echo "$BOX" >> "$NEXT" ) 9>"$NEXT.lock"
+# DIRECT=1: without Steam. The sandbox's exe is the game's own program without Valve's wrapper (tools/unwrap_dow4.py),
+# which starts by hand; the game finds no Steam API and plays. No Steam client, no launch dialog, several runs side
+# by side as the graphics memory allows. The shipped exe goes back into the sandbox when this run ends.
+if [ -n "${DIRECT:-}" ]; then
+  S=$HOME/.local/share/Steam; U=$HOME/dow4-test/unwrap; mkdir -p "$U"
+  python3 tools/unwrap_dow4.py build "$U/DoW4Test.exe" || exit 2
+  cp "$U/DoW4Test.exe" "$BOX/game/DawnOfWar4/DoW4Test.exe"
+  trap 'unlist; cp "$HOME/dow4-test/game/DawnOfWar4/DawnOfWar4.exe" "$BOX/game/DawnOfWar4/DoW4Test.exe"' EXIT
+  LAUNCHED_BY_STEAM=1 DIRECT=1 tools/sandbox.sh run "$BOX" "$S/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point" --verb=waitforexitandrun -- "$S/steamapps/common/Proton - Experimental/proton" waitforexitandrun "$HOME/dow4-test/game/DawnOfWar4/DawnOfWar4.exe" > "$BOX/run.log" 2>&1 &
+  sleep 2
+fi
 (setsid nohup python3 tools/probe_start.py "$BOX" "$O/probe.txt" >/dev/null 2>&1 &)
 date '+launch %T'
 seen=0; asked=-99
@@ -34,7 +46,7 @@ seen=0; asked=-99
 LAST=$(python3 -c "import json,sys;print(max(900, int(json.loads(sys.argv[1]).get('maxSeconds', 0)) + 600))" "$2"); END=$((SECONDS + LAST)); i=0
 while [ $SECONDS -lt $END ]; do
   # Steam ignores a start while it still counts the game as running, so ask again as long as nobody has taken our line
-  if [ $seen = 0 ] && listed && ! hosted && ! in_steam && [ $((SECONDS - asked)) -ge 15 ]; then tools/steam-isolated.sh launch || exit 1; asked=$SECONDS; fi
+  if [ -z "${DIRECT:-}" ] && [ $seen = 0 ] && listed && ! hosted && ! in_steam && [ $((SECONDS - asked)) -ge 15 ]; then tools/steam-isolated.sh launch || exit 1; asked=$SECONDS; fi
   sleep 1; i=$((i + 1)); if up; then seen=1; if too_big; then tools/sandbox.sh stop "$BOX" 2>/dev/null; sleep 3; break; fi; elif [ $seen = 1 ]; then break; elif [ "$i" -gt 90 ]; then echo "never started"; grep GameAction ~/.local/share/Steam/logs/console_log.txt | tail -2; break; fi
 done
 # hung: it would keep the sandbox busy for everybody

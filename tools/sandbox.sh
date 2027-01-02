@@ -50,6 +50,25 @@ run)
   fi
   RES=${RES:-1280x720}; W=${RES%x*}; H=${RES#*x}
   [ "${LAUNCHED_BY_STEAM:-0}" = 1 ] || { echo "Steam has to start the game: see steam-wrap.sh"; exit 1; }
+  if [ -n "${DIRECT:-}" ]; then   # started by hand on the unwrapped exe: Steam's fixed variables, no client
+    S=$HOME/.local/share/Steam
+    export SteamAppId=2272360 SteamGameId=2272360 STEAM_COMPAT_APP_ID=2272360 STEAM_COMPAT_CLIENT_INSTALL_PATH="$S" \
+      STEAM_COMPAT_TOOL_PATHS="$S/steamapps/common/Proton - Experimental:$S/steamapps/common/SteamLinuxRuntime_4" \
+      STEAM_COMPAT_LIBRARY_PATHS="$S/steamapps" STEAM_COMPAT_SHADER_PATH="$S/steamapps/shadercache/2272360" \
+      STEAM_COMPAT_MEDIA_PATH="$S/steamapps/shadercache/2272360/fozmediav1" STEAM_COMPAT_TRANSCODED_MEDIA_PATH="$S/steamapps/shadercache/2272360" \
+      DXVK_STATE_CACHE_PATH="$S/steamapps/shadercache/2272360/DXVK_state_cache"
+    # the prefix must not know a running Steam (its pid and ports), or the game would still find the client
+    python3 - "$BOX/prefix/pfx/user.reg" <<'PY2'
+import re, sys
+p = sys.argv[1]
+raw = open(p, 'rb').read()
+enc = 'utf-16' if raw[:2] == b'\xff\xfe' else 'latin-1'
+s = raw.decode(enc)
+s, n = re.subn(r'^(pid|ipc_core|ipc_steamui|ipc_screen|pid_steamui)=[^\r\n]*', r'\1=dword:00000000', s, flags=re.M)
+if n:
+    open(p, 'wb').write(s.encode(enc))
+PY2
+  fi
   U=$BOX/prefix/pfx/drive_c/users/steamuser/Documents/DawnOfWar4
   mkdir -p "$U"
   python3 - "$U/dow4test.json" "$W x $H" "${QUALITY:-low}" "${EDGE:-}" <<'PY'
