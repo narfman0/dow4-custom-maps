@@ -39,7 +39,8 @@ if [ -n "${DIRECT:-}" ]; then
   [ -f "$DOW4_GAME_EXE" ] || { echo "DIRECT=1: no game exe at $DOW4_GAME_EXE"; exit 2; }
   trap 'unlist; cp "$DOW4_GAME_EXE" "$EXE"' EXIT
   python3 tools/unwrap_dow4.py build "$EXE" || exit 2
-  LAUNCHED_BY_STEAM=1 DIRECT=1 tools/no-net.sh tools/sandbox.sh run "$BOX" "$S/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point" --verb=waitforexitandrun -- "$S/steamapps/common/Proton - Experimental/proton" waitforexitandrun "$DOW4_GAME_EXE" > "$BOX/run.log" 2>&1 &
+  # gamescope crashes in its own clean-up when the game has closed (mars, every time; harmless): no core dump of that, but still one of the game
+  ( ulimit -S -c 0; LAUNCHED_BY_STEAM=1 DIRECT=1 exec tools/no-net.sh tools/sandbox.sh run "$BOX" prlimit --core=unlimited: "$S/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point" --verb=waitforexitandrun -- "$S/steamapps/common/Proton - Experimental/proton" waitforexitandrun "$DOW4_GAME_EXE" ) > "$BOX/run.log" 2>&1 &
   sleep 2
 fi
 (setsid nohup python3 tools/probe_start.py "$BOX" "$O/probe.txt" >/dev/null 2>&1 &)
