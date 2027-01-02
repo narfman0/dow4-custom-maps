@@ -45,13 +45,18 @@ if [ -n "${DIRECT:-}" ]; then
 fi
 (setsid nohup python3 tools/probe_start.py "$BOX" "$O/probe.txt" >/dev/null 2>&1 &)
 date '+launch %T'
+# The game said goodbye (status.json "Quitting") more than BOX_QUIT seconds ago and is still there: it hangs on its way out. 2027-01-02: 22 minutes, and every film run waited.
+QUIT=${BOX_QUIT:-90}
+stuck() {
+  local f=$B/autoplay/status.json; [ -f "$f" ] && grep -q '"phase":"Quitting"' "$f" && [ $(($(date +%s) - $(stat -c %Y "$f"))) -ge "$QUIT" ] || return 1
+  echo "HUNG AT THE EXIT: $QUIT s after the game closed its match it was still there: closed by force at $(date +%T); the logs are complete up to the goodbye"; }
 seen=0; asked=-99
 # as long as the request allows the match to last, and 10 minutes for start and loading: leaving earlier frees the sandbox under a running game
 LAST=$(python3 -c "import json,sys;print(max(900, int(json.loads(sys.argv[1]).get('maxSeconds', 0)) + 600))" "$2"); END=$((SECONDS + LAST)); i=0
 while [ $SECONDS -lt $END ]; do
   # Steam ignores a start while it still counts the game as running, so ask again as long as nobody has taken our line
   if [ -z "${DIRECT:-}" ] && [ $seen = 0 ] && listed && ! hosted && ! in_steam && [ $((SECONDS - asked)) -ge 15 ]; then tools/steam-isolated.sh launch || exit 1; asked=$SECONDS; fi
-  sleep 1; i=$((i + 1)); if up; then seen=1; if too_big; then tools/sandbox.sh stop "$BOX" 2>/dev/null; sleep 3; break; fi; elif [ $seen = 1 ]; then break; elif [ "$i" -gt 90 ]; then echo "never started"; grep GameAction ~/.local/share/Steam/logs/console_log.txt | tail -2; break; fi
+  sleep 1; i=$((i + 1)); if up; then seen=1; if too_big || stuck; then tools/sandbox.sh stop "$BOX" 2>/dev/null; sleep 3; break; fi; elif [ $seen = 1 ]; then break; elif [ "$i" -gt 90 ]; then echo "never started"; grep GameAction ~/.local/share/Steam/logs/console_log.txt | tail -2; break; fi
 done
 # hung: it would keep the sandbox busy for everybody
 [ $SECONDS -lt $END ] || { echo "STILL RUNNING after $LAST s: closed by force, the logs below are not complete"; tools/sandbox.sh stop "$BOX" 2>/dev/null; sleep 3; }
